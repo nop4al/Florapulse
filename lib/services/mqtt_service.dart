@@ -63,7 +63,9 @@ class FloraDevice {
     );
   }
 
-  bool get isFresh => DateTime.now().difference(lastSeen) < MqttService.deviceTtl;
+  bool get isFresh =>
+      MqttService.instance.isDummyMode ||
+      DateTime.now().difference(lastSeen) < MqttService.deviceTtl;
 
   String get signalLabel {
     final r = rssi;
@@ -142,10 +144,18 @@ class MqttService extends ChangeNotifier {
   /// Alat dianggap hilang kalau tidak kirim status selama ini.
   static const Duration deviceTtl = Duration(seconds: 45);
 
+  /// Flag mode dummy / simulasi perangkat untuk demo tanpa hardware.
+  bool isDummyMode = false;
+
+  /// Mode non-jaringan khusus untuk unit test.
+  static bool disableNetwork = false;
+
   MqttClient? _client;
   StreamSubscription<List<MqttReceivedMessage<MqttMessage>>>? _updatesSub;
   Timer? _scanTimer;
   Timer? _pruneTimer;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
 
   bool isConnected = false;
   bool isConnecting = false;
@@ -231,7 +241,94 @@ class MqttService extends ChangeNotifier {
     return id == null ? null : _devices[id];
   }
 
+  /// Muat data satu alat demo untuk langsung masuk ke Beranda / Dashboard.
+  void loadDummyDevice() {
+    isDummyMode = true;
+    isConnected = true;
+    final d = FloraDevice(
+      id: 'FP-Desa-01',
+      name: 'Kotak Kebun Utama',
+      valves: 3,
+      battery: 98,
+      batteryVolt: 12.6,
+      tankPercent: 82,
+      tankLiters: 4.1,
+      tankCapacity: 5.0,
+      flow: 0.0,
+      rssi: -58,
+      pumpOn: false,
+      lastSeen: DateTime.now(),
+    );
+    _devices[d.id] = d;
+    selectedId = d.id;
+    isPompaOn = false;
+    notifyListeners();
+  }
+
+  /// Muat data dummy untuk alur penyiapan (Step 1, Step 2, Step 3).
+  /// Menyediakan 2 kotak alat simulasi:
+  /// - FP-Desa-01 (3 kran, baterai 98%, tangki 85%)
+  /// - FP-Desa-02 (2 kran, baterai 88%, tangki 60%)
+  void loadDummySetupDevices() {
+    stopScan();
+    isDummyMode = true;
+    isConnected = true;
+    scanState = ScanState.done;
+    _devices.clear();
+
+    final dev1 = FloraDevice(
+      id: 'FP-Desa-01',
+      name: 'Kotak Kebun Utama',
+      valves: 3,
+      battery: 98,
+      batteryVolt: 12.6,
+      tankPercent: 85,
+      tankLiters: 4.25,
+      tankCapacity: 5.0,
+      flow: 0.0,
+      rssi: -58,
+      pumpOn: false,
+      lastSeen: DateTime.now(),
+    );
+
+    final dev2 = FloraDevice(
+      id: 'FP-Desa-02',
+      name: 'Kotak Bedengan Barat',
+      valves: 2,
+      battery: 88,
+      batteryVolt: 12.2,
+      tankPercent: 60,
+      tankLiters: 3.0,
+      tankCapacity: 5.0,
+      flow: 0.0,
+      rssi: -68,
+      pumpOn: false,
+      lastSeen: DateTime.now(),
+    );
+
+    _devices[dev1.id] = dev1;
+    _devices[dev2.id] = dev2;
+    selectedId = dev1.id;
+    _notify(
+      NotifKind.info,
+      'Mode Simulasi Aktif',
+      '2 alat demo siap digunakan untuk alur penyiapan.',
+    );
+    notifyListeners();
+  }
+
+  /// Khusus pengujian unit test / layout.
+  void debugSetDevice(FloraDevice d) {
+    _devices[d.id] = d;
+    selectedId = d.id;
+    notifyListeners();
+  }
+
   Future<bool> connect() async {
+    if (disableNetwork) {
+      isConnected = true;
+      return true;
+    }
     if (isConnected) return true;
     if (isConnecting) return false;
     isConnecting = true;
@@ -239,9 +336,13 @@ class MqttService extends ChangeNotifier {
 
     try {
       isConnected = await _connectClient();
-      if (isConnected && _hadDisconnect) {
-        _hadDisconnect = false;
-        _notify(NotifKind.success, 'Terhubung kembali ke server', 'Status alat kembali diterima.');
+      if (isConnected) {
+        _reconnectTimer?.cancel();
+        _reconnectAttempts = 0;
+        if (_hadDisconnect) {
+          _hadDisconnect = false;
+          _notify(NotifKind.success, 'Terhubung kembali ke server', 'Status alat kembali diterima.');
+        }
       }
     } catch (e) {
       debugPrint('Gagal terhubung: $e');
@@ -288,6 +389,7 @@ class MqttService extends ChangeNotifier {
 
   /// Buang alat yang sudah tidak kirim status (mati/putus tanpa pamit).
   void _pruneStale() {
+    if (isDummyMode) return;
     final before = _devices.length;
     _devices.removeWhere((_, d) {
       if (d.isFresh) return false;
@@ -295,6 +397,17 @@ class MqttService extends ChangeNotifier {
       return true;
     });
     if (_devices.length != before) notifyListeners();
+  }
+
+  void _scheduleReconnect() {
+    if (isDummyMode || disableNetwork) return;
+    _reconnectTimer?.cancel();
+    final delaySeconds = min(30, 2 * (1 << min(_reconnectAttempts, 4)));
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _reconnectAttempts++;
+      final ok = await connect();
+      if (!ok) _scheduleReconnect();
+    });
   }
 
   void _onDisconnected() {
@@ -305,6 +418,7 @@ class MqttService extends ChangeNotifier {
     }
     isConnected = false;
     notifyListeners();
+    _scheduleReconnect();
   }
 
   void _onMessages(List<MqttReceivedMessage<MqttMessage>> messages) {
@@ -350,6 +464,14 @@ class MqttService extends ChangeNotifier {
     _scanTimer?.cancel();
     _devices.clear();
     selectedId = null;
+    isDummyMode = false;
+
+    if (disableNetwork) {
+      scanState = ScanState.done;
+      notifyListeners();
+      return;
+    }
+
     scanState = ScanState.connecting;
     notifyListeners();
 
@@ -387,7 +509,34 @@ class MqttService extends ChangeNotifier {
 
   /// Kirim "1" untuk nyala, "0" untuk mati.
   bool kirimPerintah(bool turnOn) {
-    if (!isConnected || _client == null) return false;
+    if (isDummyMode || disableNetwork || _client == null) {
+      isPompaOn = turnOn;
+      // Simulasi delay respon ESP32 & beri waktu UI memasang status _pending
+      Future.delayed(const Duration(milliseconds: 150), () {
+        final cur = selected;
+        if (cur != null) {
+          _devices[cur.id] = FloraDevice(
+            id: cur.id,
+            name: cur.name,
+            valves: cur.valves,
+            lastSeen: DateTime.now(),
+            battery: cur.battery,
+            rssi: cur.rssi,
+            pumpOn: turnOn,
+            batteryVolt: cur.batteryVolt,
+            tankPercent: cur.tankPercent,
+            tankLiters: cur.tankLiters,
+            tankCapacity: cur.tankCapacity,
+            flow: turnOn ? 2.4 : 0.0,
+          );
+          if (turnOn) lastWateredAt = DateTime.now();
+          notifyListeners();
+        }
+      });
+      debugPrint('[Simulasi] Mengirim perintah ${turnOn ? 'NYALA' : 'MATI'}');
+      return true;
+    }
+    if (!isConnected) return false;
     _publish(topic, turnOn ? '1' : '0');
     isPompaOn = turnOn;
     notifyListeners();

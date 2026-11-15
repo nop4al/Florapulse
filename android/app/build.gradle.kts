@@ -34,6 +34,18 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Kecilkan APK: buang kode & resource Android yang tidak terpakai.
+            isMinifyEnabled = true
+            isShrinkResources = true
+        }
+    }
+
+    // Simpan library native (Flutter engine) terkompres di dalam APK.
+    // File APK jadi kira-kira setengahnya, enak dikirim lewat WhatsApp.
+    // Gantinya: saat install, HP mengekstrak library ke penyimpanan.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }

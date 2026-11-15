@@ -160,9 +160,12 @@ class _PlantZonesScreenState extends State<PlantZonesScreen> {
                 children: [
                   const Icon(Icons.add_circle_outline, size: 18, color: AppColors.primary),
                   const SizedBox(width: 8),
-                  Text('+ Tambah Baris / Jalur Baru',
-                      style: AppText.jakarta(16,
-                          color: AppColors.primary, height: 22, spacing: -0.08)),
+                  Flexible(
+                    child: Text('Tambah Baris / Jalur Baru',
+                        textAlign: TextAlign.center,
+                        style: AppText.jakarta(16,
+                            color: AppColors.primary, height: 22, spacing: -0.08)),
+                  ),
                 ],
               ),
             ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/mqtt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'home_screen.dart';
 import 'plant_zones_screen.dart';
 
 /// Figma: "FloraPulse - Hubungkan Kotak Alat"
@@ -63,12 +64,75 @@ class _ConnectDeviceScreenState extends State<ConnectDeviceScreen> {
               state: _mqtt.scanState,
               found: devices.length,
               onRetry: _mqtt.scan,
+              onLoadDummy: _mqtt.loadDummySetupDevices,
             ),
+            if (devices.isEmpty) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.containerDim),
+                  boxShadow: AppShadows.soft,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.containerHigh,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.developer_board_outlined,
+                        size: 22,
+                        color: AppColors.primarySoft,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Belum ada kotak alat fisik?',
+                            style: AppText.jakarta(13, weight: FontWeight.w700, color: AppColors.onSurface),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Muat 2 kotak alat simulasi (3 kran & 2 kran) untuk mencoba alur pemasangan.',
+                            style: AppText.inter(11, color: AppColors.onSurfaceVariant, height: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _mqtt.loadDummySetupDevices,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.containerHigh,
+                        foregroundColor: AppColors.primarySoft,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        elevation: 0,
+                      ),
+                      child: Text(
+                        'Muat Demo',
+                        style: AppText.jakarta(12, weight: FontWeight.w700, color: AppColors.primarySoft),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (devices.isNotEmpty) ...[
               const SizedBox(height: 24),
               _DeviceList(
                 devices: devices,
                 selectedId: _mqtt.selectedId,
+                isDummy: _mqtt.isDummyMode,
                 onSelect: _mqtt.select,
               ),
             ],
@@ -93,6 +157,25 @@ class _ConnectDeviceScreenState extends State<ConnectDeviceScreen> {
                     text: ' dan dalam jangkauan sinyal agar otomatis tersambung online.'),
               ]),
             ),
+            const SizedBox(height: 12),
+            Center(
+              child: TextButton.icon(
+                onPressed: () {
+                  _mqtt.loadDummyDevice();
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                      builder: (_) => HomeScreen(zones: HomeScreen.defaultZones),
+                    ),
+                    (_) => false,
+                  );
+                },
+                icon: const Icon(Icons.science_outlined, size: 16, color: AppColors.secondary),
+                label: Text(
+                  'Coba langsung ke dashboard dengan data demo',
+                  style: AppText.jakarta(12, color: AppColors.secondary),
+                ),
+              ),
+            ),
           ],
         );
       },
@@ -101,11 +184,17 @@ class _ConnectDeviceScreenState extends State<ConnectDeviceScreen> {
 }
 
 class _RadarCard extends StatefulWidget {
-  const _RadarCard({required this.state, required this.found, required this.onRetry});
+  const _RadarCard({
+    required this.state,
+    required this.found,
+    required this.onRetry,
+    this.onLoadDummy,
+  });
 
   final ScanState state;
   final int found;
   final VoidCallback onRetry;
+  final VoidCallback? onLoadDummy;
 
   @override
   State<_RadarCard> createState() => _RadarCardState();
@@ -238,11 +327,12 @@ class _RadarCardState extends State<_RadarCard> with SingleTickerProviderStateMi
             children: [
               Transform.scale(
                 scale: 0.9 + 0.2 * t,
-                child: Opacity(
-                  opacity: 0.75 * (1 - t * 0.6),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                        color: Color(0x66C0EFBA), shape: BoxShape.circle),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFC0EFBA).withValues(
+                      alpha: 0.3 * (1 - t * 0.6),
+                    ),
+                    shape: BoxShape.circle,
                   ),
                 ),
               ),
@@ -321,22 +411,47 @@ class _RadarCardState extends State<_RadarCard> with SingleTickerProviderStateMi
   }
 
   Widget _retryPill() {
-    return Material(
-      color: AppColors.containerHigh,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onRetry,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.refresh, size: 14, color: AppColors.primary),
-            const SizedBox(width: 4),
-            Text('Cari Lagi',
-                style: AppText.jakarta(11, color: AppColors.primary, spacing: 0.44)),
-          ]),
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Material(
+          color: AppColors.containerHigh,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onRetry,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.refresh, size: 14, color: AppColors.primary),
+                const SizedBox(width: 4),
+                Text('Cari Lagi',
+                    style: AppText.jakarta(11, color: AppColors.primary, spacing: 0.44)),
+              ]),
+            ),
+          ),
         ),
-      ),
+        if (widget.found == 0 && widget.onLoadDummy != null)
+          Material(
+            color: AppColors.containerHigh,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onLoadDummy,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.science_outlined, size: 14, color: AppColors.primary),
+                  const SizedBox(width: 4),
+                  Text('Muat Alat Demo',
+                      style: AppText.jakarta(11, color: AppColors.primary, spacing: 0.44)),
+                ]),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -356,17 +471,45 @@ class _Dot extends StatelessWidget {
 }
 
 class _DeviceList extends StatelessWidget {
-  const _DeviceList({required this.devices, required this.selectedId, required this.onSelect});
+  const _DeviceList({
+    required this.devices,
+    required this.selectedId,
+    required this.onSelect,
+    this.isDummy = false,
+  });
 
   final List<FloraDevice> devices;
   final String? selectedId;
   final ValueChanged<String> onSelect;
+  final bool isDummy;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (isDummy)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.containerHigh,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.containerDim),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.science_outlined, size: 16, color: AppColors.primarySoft),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Perangkat Simulasi Demo — pilih kotak alat di bawah untuk mencoba setup.',
+                    style: AppText.inter(11, color: AppColors.primarySoft),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(children: [

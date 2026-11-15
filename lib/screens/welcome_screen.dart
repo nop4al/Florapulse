@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../services/mqtt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'connect_device_screen.dart';
+import 'home_screen.dart';
 
 /// Figma: "FloraPulse - Sambutan & Persiapan Alat"
 class WelcomeScreen extends StatelessWidget {
@@ -64,6 +66,36 @@ class WelcomeScreen extends StatelessWidget {
               trailing: Icons.arrow_forward,
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const ConnectDeviceScreen()),
+              ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                side: const BorderSide(color: AppColors.primarySoft, width: 1.5),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () {
+                MqttService.instance.loadDummyDevice();
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => HomeScreen(zones: HomeScreen.defaultZones),
+                  ),
+                );
+              },
+              icon: const Icon(
+                Icons.dashboard_outlined,
+                color: AppColors.primarySoft,
+                size: 20,
+              ),
+              label: Text(
+                'Langsung ke Dashboard (Data Dummy)',
+                style: AppText.jakarta(
+                  14,
+                  weight: FontWeight.w700,
+                  color: AppColors.primarySoft,
+                  spacing: 0.14,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -153,7 +185,7 @@ class _HeroCard extends StatelessWidget {
                 Image.asset(
                   'assets/images/hero_welcome.jpg',
                   fit: BoxFit.cover,
-                  cacheWidth: 1024,
+                  cacheWidth: 640,
                 ),
                 const DecoratedBox(
                   decoration: BoxDecoration(

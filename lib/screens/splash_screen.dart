@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../services/mqtt_service.dart';
 import '../theme/app_theme.dart';
@@ -22,8 +21,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
-  /// Splash tampil minimal selama ini supaya animasi sempat terlihat.
-  static const _minDuration = Duration(milliseconds: 2200);
+  /// Splash tampil singkat (800ms) agar transisi masuk cepat & mulus.
+  static const _minDuration = Duration(milliseconds: 800);
 
   late final AnimationController _intro =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
@@ -31,7 +30,6 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
 
   static const _steps = [
-    'Menyiapkan tampilan...',
     'Memuat gambar kebun...',
     'Menghubungkan ke server...',
     'Siap!',
@@ -52,17 +50,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   Future<void> _boot() async {
     final minWait = Future<void>.delayed(_minDuration);
 
-    // 1. Font Plus Jakarta Sans & Inter.
-    try {
-      AppText.jakarta(14);
-      AppText.inter(14);
-      await GoogleFonts.pendingFonts().timeout(const Duration(seconds: 4));
-    } catch (_) {
-      // Offline: pakai font bawaan, tidak masalah.
-    }
-    _next();
-
-    // 2. Gambar di layar berikutnya, supaya tidak muncul telat.
+    // 1. Gambar di layar berikutnya (font sudah dibundel, langsung siap)., supaya tidak muncul telat.
     if (mounted) {
       await Future.wait([
         precacheImage(const AssetImage(FloraLogo.asset), context),
@@ -71,13 +59,9 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     }
     _next();
 
-    // 3. Koneksi server dibuka lebih awal. Gagal pun tetap lanjut:
-    //    layar Hubungkan Alat akan mencoba lagi.
+    // 2. Koneksi server dicoba singkat tanpa memblokir HP jika sinyal desa lemah.
     if (widget.connectServer) {
-      await MqttService.instance.connect().timeout(
-            const Duration(seconds: 6),
-            onTimeout: () => false,
-          );
+      unawaited(MqttService.instance.connect());
     }
     _next();
 
@@ -107,19 +91,19 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     final fade = CurvedAnimation(parent: _intro, curve: Curves.easeOut);
     final pop = CurvedAnimation(parent: _intro, curve: Curves.easeOutBack);
     return Scaffold(
-      backgroundColor: AppColors.primary,
+      backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // Cahaya lembut di sudut, seperti kartu di desain.
+          // Aksen cahaya lembut di sudut, bersih dan senada dengan desain app.
           Positioned(
             top: -80,
             right: -80,
-            child: _Glow(size: 260, color: AppColors.primarySoft.withValues(alpha: 0.7)),
+            child: _Glow(size: 260, color: const Color(0x66BDECB7)),
           ),
           Positioned(
             bottom: -100,
             left: -90,
-            child: _Glow(size: 300, color: AppColors.secondary.withValues(alpha: 0.45)),
+            child: _Glow(size: 300, color: const Color(0x4DBCF0AE)),
           ),
           SafeArea(
             child: Column(
@@ -129,18 +113,30 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                   scale: Tween(begin: 0.6, end: 1.0).animate(pop),
                   child: FadeTransition(opacity: fade, child: RepaintBoundary(child: _logo())),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
                 FadeTransition(
                   opacity: fade,
                   child: SlideTransition(
                     position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(fade),
                     child: Column(children: [
-                      Text('FloraPulse',
-                          style: AppText.jakarta(34,
-                              weight: FontWeight.w700, color: Colors.white, spacing: -0.8)),
-                      const SizedBox(height: 6),
-                      Text('Kebun Pintar, Siram Otomatis',
-                          style: AppText.inter(14, color: AppColors.accentLight, spacing: 0.2)),
+                      Text(
+                        'FloraPulse',
+                        style: AppText.jakarta(
+                          30,
+                          weight: FontWeight.w700,
+                          color: AppColors.primary,
+                          spacing: -0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Kebun Pintar, Siram Otomatis',
+                        style: AppText.inter(
+                          13,
+                          color: AppColors.secondary,
+                          spacing: 0.2,
+                        ),
+                      ),
                     ]),
                   ),
                 ),
@@ -157,32 +153,29 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
   Widget _logo() {
     return SizedBox(
-      width: 160,
-      height: 160,
+      width: 140,
+      height: 140,
       child: AnimatedBuilder(
         animation: _pulse,
         builder: (context, _) {
           return Stack(
             alignment: Alignment.center,
             children: [
-              // Dua gelombang "pulse" bergantian.
+              // Gelombang halus pastel tanpa membebani GPU.
               for (final offset in [0.0, 0.5])
                 Builder(builder: (context) {
                   final t = (_pulse.value + offset) % 1.0;
                   return Transform.scale(
-                    scale: 0.55 + 0.45 * t,
-                    child: Opacity(
-                      opacity: (1 - t) * 0.5,
-                      child: Container(
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.accent,
-                        ),
+                    scale: 0.7 + 0.35 * t,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.accent.withValues(alpha: (1 - t) * 0.4),
                       ),
                     ),
                   );
                 }),
-              const FloraLogo(size: 104, onDark: true, shadow: true),
+              const FloraLogo(size: 88, onDark: false, shadow: false),
             ],
           );
         },
@@ -203,22 +196,25 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
             curve: Curves.easeOut,
             builder: (context, v, _) => LinearProgressIndicator(
               value: v,
-              minHeight: 6,
-              backgroundColor: Colors.white.withValues(alpha: 0.15),
-              valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              minHeight: 5,
+              backgroundColor: AppColors.containerHigh,
+              valueColor: const AlwaysStoppedAnimation(AppColors.primarySoft),
             ),
           ),
         ),
         const SizedBox(height: 12),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
-          // Teks lama hilang dulu, baru teks baru muncul (tidak tumpuk).
           switchInCurve: const Interval(0.5, 1),
           switchOutCurve: const Interval(0.5, 1),
           child: Text(
             _steps[_step],
             key: ValueKey(_step),
-            style: AppText.inter(12, color: Colors.white.withValues(alpha: 0.75), spacing: 0.2),
+            style: AppText.inter(
+              12,
+              color: AppColors.onSurfaceVariant,
+              spacing: 0.15,
+            ),
           ),
         ),
       ]),

@@ -74,11 +74,27 @@ flutter run --release
 
 ### Build APK
 
+Supaya ukuran kecil, buat APK terpisah per jenis HP:
+
 ```bash
-flutter build apk --release
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/debug-info
 ```
 
-Hasilnya ada di `build/app/outputs/flutter-apk/app-release.apk`. Untuk langsung memasang ke HP lewat kabel USB:
+Hasilnya ada di `build/app/outputs/flutter-apk/`:
+
+| File | Untuk HP |
+|---|---|
+| `app-arm64-v8a-release.apk` | Kebanyakan HP Android sekarang (2017 ke atas) |
+| `app-armeabi-v7a-release.apk` | HP lama/murah (32-bit) |
+| `app-x86_64-release.apk` | Emulator, tidak perlu dibagikan |
+
+Kalau ragu HP-nya jenis apa, buat satu APK untuk semua HP asli (tanpa x86_64 yang hanya untuk emulator):
+
+```bash
+flutter build apk --release --target-platform android-arm,android-arm64 --obfuscate --split-debug-info=build/debug-info
+```
+
+> Jangan pakai `flutter build apk --release` polos: hasilnya ikut membawa versi emulator (x86_64), jadi lebih besar. Untuk langsung memasang ke HP lewat kabel USB:
 
 ```bash
 flutter install --release

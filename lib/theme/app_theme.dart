@@ -1,5 +1,6 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Warna dari desain Figma "florapulse".
 class AppColors {
@@ -32,37 +33,48 @@ class AppShadows {
 }
 
 /// Plus Jakarta Sans untuk judul/label, Inter untuk teks isi.
+/// Font dibundel di assets/fonts (lihat pubspec.yaml).
+///
+/// Ukuran proporsional sesuai desain Figma, rapi dan nyaman dibaca (tidak terlalu besar).
 class AppText {
+  static const double scale = 1.0;
+  static const double minSize = 11;
+
+  static double size(double designSize) => math.max(designSize * scale, minSize);
+
   static TextStyle jakarta(
-    double size, {
+    double designSize, {
     FontWeight weight = FontWeight.w600,
     Color color = AppColors.onSurface,
     double? height,
     double spacing = 0,
     TextDecoration? decoration,
   }) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: size,
+      TextStyle(
+        fontFamily: 'PlusJakartaSans',
+        fontSize: size(designSize),
         fontWeight: weight,
         color: color,
-        height: height == null ? null : height / size,
+        // Rasio tinggi baris tetap sama dengan desain.
+        height: height == null ? null : height / designSize,
         letterSpacing: spacing,
         decoration: decoration,
         decorationColor: color,
       );
 
   static TextStyle inter(
-    double size, {
+    double designSize, {
     FontWeight weight = FontWeight.w400,
     Color color = AppColors.onSurfaceVariant,
     double? height,
     double spacing = 0,
   }) =>
-      GoogleFonts.inter(
-        fontSize: size,
+      TextStyle(
+        fontFamily: 'Inter',
+        fontSize: size(designSize),
         fontWeight: weight,
         color: color,
-        height: height == null ? null : height / size,
+        height: height == null ? null : height / designSize,
         letterSpacing: spacing,
       );
 }
@@ -76,6 +88,6 @@ ThemeData buildAppTheme() {
       primary: AppColors.primary,
       surface: AppColors.background,
     ),
-    fontFamily: GoogleFonts.inter().fontFamily,
+    fontFamily: 'Inter',
   );
 }

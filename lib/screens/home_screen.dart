@@ -12,32 +12,19 @@ import 'welcome_screen.dart';
 const _danger = Color(0xFFB3261E);
 const _dangerSoft = Color(0xFFFFDAD6);
 
+// Shadow ringan (single-pass, blur rendah) agar GPU HP kelas bawah tetap 60 FPS.
 const _cardShadow = [
   BoxShadow(
-    color: Color(0x0A19231A),
-    offset: Offset(0, 4),
-    blurRadius: 20,
-    spreadRadius: -2,
-  ),
-  BoxShadow(
-    color: Color(0x0519231A),
+    color: Color(0x1019231A),
     offset: Offset(0, 2),
     blurRadius: 6,
-    spreadRadius: -1,
   ),
 ];
 const _bigShadow = [
   BoxShadow(
-    color: Color(0x0D2D5A27),
-    offset: Offset(0, 12),
-    blurRadius: 32,
-    spreadRadius: -4,
-  ),
-  BoxShadow(
-    color: Color(0x0819231A),
+    color: Color(0x122D5A27),
     offset: Offset(0, 4),
-    blurRadius: 12,
-    spreadRadius: -2,
+    blurRadius: 10,
   ),
 ];
 
@@ -50,12 +37,23 @@ class HomeScreen extends StatefulWidget {
 
   final List<PlantZone> zones;
 
+  /// Jalur bawaan jika app dibuka langsung atau kembali setelah dibersihkan OS Android.
+  static List<PlantZone> get defaultZones => [
+        PlantZone(name: 'Baris Pertama (Kran 1)', location: 'Bedengan Depan', durationSec: 30),
+        PlantZone(name: 'Baris Kedua (Kran 2)', location: 'Rak Bibit & Semai', durationSec: 15, iconColor: AppColors.accentAlt),
+        PlantZone(name: 'Baris Ketiga (Kran 3)', location: 'Hortikultura & Buah', durationSec: 45, iconColor: AppColors.accentLight),
+      ];
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   final _mqtt = MqttService.instance;
+  late final List<PlantZone> _zones = widget.zones.isNotEmpty
+      ? List.of(widget.zones)
+      : HomeScreen.defaultZones;
+  int _currentTab = 0;
 
   @override
   void initState() {
@@ -63,8 +61,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_mqtt.isConnected) _mqtt.connect();
   }
 
-  void _segera(String halaman) =>
-      showSnack(context, 'Halaman $halaman belum dibuat.');
+  void _segera(String halaman) => showSnack(
+        context,
+        'Halaman $halaman sedang disiapkan.',
+        icon: Icons.hourglass_top_rounded,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -79,24 +80,28 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       bottomNavigationBar: _BottomNav(
+        currentIndex: _currentTab,
         onTap: (i) {
           if (i != 0) {
             _segera(const ['Beranda', 'Jadwal', 'Rak Kebun', 'Pengaturan'][i]);
+          } else {
+            setState(() => _currentTab = 0);
           }
         },
       ),
-      body: ListenableBuilder(
-        listenable: _mqtt,
-        builder: (context, _) {
-          final device = _mqtt.selected;
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              64 + pad.top + 8,
-              16,
-              80 + pad.bottom + 24,
-            ),
-            child: Column(
+      // ScrollView di luar agar scroll tidak direset/jank saat pesan status MQTT masuk.
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          64 + pad.top + 8,
+          16,
+          80 + pad.bottom + 24,
+        ),
+        child: ListenableBuilder(
+          listenable: _mqtt,
+          builder: (context, _) {
+            final device = _mqtt.selected;
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Greeting(device: device, connected: _mqtt.isConnected),
@@ -104,10 +109,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Tombol siram paling sering dipakai: taruh di atas kartu sensor.
                 _ManualWatering(
                   mqtt: _mqtt,
-                  activeZones: widget.zones.where((z) => z.enabled).length,
+                  activeZones: _zones.where((z) => z.enabled).length,
                 ),
                 const SizedBox(height: 24),
-                IntrinsicHeight(
+                // Ukuran tetap hemat CPU (menghindari IntrinsicHeight double-layout pass).
+                SizedBox(
+                  height: 188,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -119,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 24),
                 _RackCard(
-                  zones: widget.zones,
+                  zones: _zones,
                   device: device,
                   lastWateredAt: _mqtt.lastWateredAt,
                   onToggle: (z) => setState(() => z.enabled = !z.enabled),
@@ -137,9 +144,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -215,66 +222,117 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.onTap});
+  const _BottomNav({
+    this.currentIndex = 0,
+    required this.onTap,
+  });
 
+  final int currentIndex;
   final ValueChanged<int> onTap;
 
   static const _items = [
-    (Icons.yard_outlined, 'Beranda'),
-    (Icons.water_drop_outlined, 'Jadwal'),
-    (Icons.grid_view, 'Rak Kebun'),
-    (Icons.settings_outlined, 'Pengaturan'),
+    (activeIcon: Icons.eco_rounded, inactiveIcon: Icons.eco_outlined, label: 'Beranda'),
+    (activeIcon: Icons.water_drop_rounded, inactiveIcon: Icons.water_drop_outlined, label: 'Jadwal'),
+    (activeIcon: Icons.grid_view_rounded, inactiveIcon: Icons.grid_view_outlined, label: 'Rak Kebun'),
+    (activeIcon: Icons.settings_rounded, inactiveIcon: Icons.settings_outlined, label: 'Pengaturan'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
-      height: 80 + bottom,
-      padding: EdgeInsets.only(bottom: bottom, left: 8, right: 8),
+      height: 68 + bottom,
+      padding: EdgeInsets.only(bottom: bottom, left: 12, right: 12),
       decoration: const BoxDecoration(
-        color: Color(0xF7FFFFFF),
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        border: Border(
+          top: BorderSide(color: Color(0x12154212), width: 1),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Color(0x0A000000),
-            offset: Offset(0, -1),
+            color: Color(0x0C19231A),
+            offset: Offset(0, -2),
             blurRadius: 12,
           ),
         ],
       ),
       child: Row(
         children: [
-          for (final (i, (icon, label)) in _items.indexed)
+          for (final (i, item) in _items.indexed)
             Expanded(
-              child: InkResponse(
+              child: _NavTab(
+                label: item.label,
+                activeIcon: item.activeIcon,
+                inactiveIcon: item.inactiveIcon,
+                isActive: currentIndex == i,
                 onTap: () => onTap(i),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 22,
-                      color: i == 0
-                          ? AppColors.primarySoft
-                          : AppColors.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      label,
-                      style: AppText.jakarta(
-                        12,
-                        color: i == 0
-                            ? AppColors.primarySoft
-                            : AppColors.onSurfaceVariant,
-                        height: 16,
-                        spacing: 0.24,
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _NavTab extends StatelessWidget {
+  const _NavTab({
+    required this.label,
+    required this.activeIcon,
+    required this.inactiveIcon,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData activeIcon;
+  final IconData inactiveIcon;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                width: 52,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: isActive ? AppColors.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Icon(
+                  isActive ? activeIcon : inactiveIcon,
+                  size: 20,
+                  color: isActive ? AppColors.primary : AppColors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.jakarta(
+                  11,
+                  weight: isActive ? FontWeight.w700 : FontWeight.w500,
+                  color: isActive ? AppColors.primary : AppColors.onSurfaceVariant,
+                  height: 14,
+                  spacing: 0.1,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -953,7 +1011,11 @@ class _ManualWateringState extends State<_ManualWatering>
 
   void _send(bool target) {
     if (!widget.mqtt.kirimPerintah(target)) {
-      showSnack(context, 'Belum terhubung ke server. Perintah tidak terkirim.');
+      showSnack(
+        context,
+        'Belum terhubung ke server. Perintah tidak terkirim.',
+        icon: Icons.wifi_off_rounded,
+      );
       return;
     }
     setState(() => _pending = target);
@@ -961,7 +1023,11 @@ class _ManualWateringState extends State<_ManualWatering>
     _replyTimeout = Timer(const Duration(seconds: 5), () {
       if (!mounted || _pending == null) return;
       setState(() => _pending = null);
-      showSnack(context, 'Alat tidak merespons. Cek kotak alat.');
+      showSnack(
+        context,
+        'Alat tidak merespons. Cek kotak alat.',
+        icon: Icons.error_outline_rounded,
+      );
     });
   }
 
@@ -1026,20 +1092,7 @@ class _ManualWateringState extends State<_ManualWatering>
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x142D5A27),
-            offset: Offset(0, 12),
-            blurRadius: 32,
-            spreadRadius: -4,
-          ),
-          BoxShadow(
-            color: Color(0x0819231A),
-            offset: Offset(0, 4),
-            blurRadius: 12,
-            spreadRadius: -2,
-          ),
-        ],
+        boxShadow: _bigShadow,
       ),
       child: Column(
         children: [
@@ -1196,15 +1249,12 @@ class _PowerButton extends StatelessWidget {
               if (on)
                 Transform.scale(
                   scale: 1 + 0.28 * t,
-                  child: Opacity(
-                    opacity: (1 - t) * 0.45,
-                    child: Container(
-                      width: _size,
-                      height: _size,
-                      decoration: const BoxDecoration(
-                        color: AppColors.accent,
-                        shape: BoxShape.circle,
-                      ),
+                  child: Container(
+                    width: _size,
+                    height: _size,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: (1 - t) * 0.45),
+                      shape: BoxShape.circle,
                     ),
                   ),
                 ),
@@ -1222,9 +1272,9 @@ class _PowerButton extends StatelessWidget {
                   boxShadow: on
                       ? [
                           BoxShadow(
-                            color: AppColors.primarySoft.withValues(alpha: 0.4),
-                            blurRadius: 24,
-                            offset: const Offset(0, 8),
+                            color: AppColors.primarySoft.withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
                           ),
                         ]
                       : AppShadows.card,

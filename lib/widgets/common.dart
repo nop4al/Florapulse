@@ -88,20 +88,10 @@ class StepProgress extends StatelessWidget {
         ],
       ],
     );
-    return Row(
+    // Label di atas bar: teks besar tetap muat di HP layar kecil.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: maxBarWidth == null
-              ? bars
-              : Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxBarWidth!),
-                    child: bars,
-                  ),
-                ),
-        ),
-        const SizedBox(width: 12),
         Text(
           label.toUpperCase(),
           style: AppText.inter(
@@ -109,9 +99,16 @@ class StepProgress extends StatelessWidget {
             weight: FontWeight.w600,
             color: AppColors.primarySoft,
             spacing: 0.55,
-            height: 22,
+            height: 16,
           ),
         ),
+        const SizedBox(height: 8),
+        maxBarWidth == null
+            ? bars
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxBarWidth!),
+                child: bars,
+              ),
       ],
     );
   }
@@ -353,14 +350,52 @@ class SetupScaffold extends StatelessWidget {
   }
 }
 
-void showSnack(BuildContext context, String message) {
+void showSnack(
+  BuildContext context,
+  String message, {
+  IconData icon = Icons.info_outline_rounded,
+  Duration duration = const Duration(milliseconds: 2600),
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.primary,
+        elevation: 4,
+        duration: duration,
+        // Margin 10px: Scaffold otomatis menaruhnya pas tepat di atas bilah navigasi bawah.
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        backgroundColor: const Color(0xFF1E281F),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0x33BDECB7), width: 1),
+        ),
+        content: Row(
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: const BoxDecoration(
+                color: Color(0x29BDECB7),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 15, color: AppColors.accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: AppText.jakarta(
+                  12.5,
+                  weight: FontWeight.w600,
+                  color: Colors.white,
+                  height: 16,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
 }

@@ -428,8 +428,12 @@ class _CelebrationCard extends StatelessWidget {
                           color: AppColors.primarySoft, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 4),
-                    Text(device == null ? 'Belum ada alat' : '${device!.id} • ${device!.name}',
-                        style: AppText.jakarta(12, spacing: 0.24, height: 16)),
+                    Flexible(
+                      child: Text(
+                          device == null ? 'Belum ada alat' : '${device!.id} • ${device!.name}',
+                          textAlign: TextAlign.center,
+                          style: AppText.jakarta(12, spacing: 0.24, height: 16)),
+                    ),
                   ]),
                 ),
               ],
