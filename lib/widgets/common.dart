@@ -2,118 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Header "Panduan Setup" dengan tombol kembali.
-/// Tanpa efek blur: blur latar sangat berat di HP kelas bawah.
-class SetupHeader extends StatelessWidget implements PreferredSizeWidget {
-  const SetupHeader({super.key, this.title = 'Panduan Setup'});
-
-  final String title;
-
-  @override
-  Size get preferredSize => const Size.fromHeight(64);
-
-  @override
-  Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
-    return Container(
-      height: 64 + top,
-      padding: EdgeInsets.only(top: top, left: 12, right: 20),
-      decoration: const BoxDecoration(
-        color: Color(0xF5F1FDEE),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x0A000000),
-            offset: Offset(0, 1),
-            blurRadius: 8,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 44,
-            height: 44,
-            child: IconButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(
-                Icons.arrow_back,
-                size: 22,
-                color: AppColors.onSurface,
-              ),
-              tooltip: 'Kembali',
-            ),
-          ),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: AppText.jakarta(16, height: 22, spacing: -0.08),
-            ),
-          ),
-          const SizedBox(width: 36),
-        ],
-      ),
-    );
-  }
-}
-
-/// Bar progres 3 langkah + label.
-class StepProgress extends StatelessWidget {
-  const StepProgress({
-    super.key,
-    required this.step,
-    required this.label,
-    this.maxBarWidth,
-  });
-
-  final int step;
-  final String label;
-  final double? maxBarWidth;
-
-  @override
-  Widget build(BuildContext context) {
-    final bars = Row(
-      children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: Container(
-              height: 6,
-              decoration: BoxDecoration(
-                color: i < step ? AppColors.primarySoft : AppColors.track,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-    // Label di atas bar: teks besar tetap muat di HP layar kecil.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: AppText.inter(
-            11,
-            weight: FontWeight.w600,
-            color: AppColors.primarySoft,
-            spacing: 0.55,
-            height: 16,
-          ),
-        ),
-        const SizedBox(height: 8),
-        maxBarWidth == null
-            ? bars
-            : ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxBarWidth!),
-                child: bars,
-              ),
-      ],
-    );
-  }
-}
-
 /// Tombol utama bulat penuh.
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
@@ -206,6 +94,98 @@ class AppCard extends StatelessWidget {
         boxShadow: shadow,
       ),
       child: child,
+    );
+  }
+}
+
+/// Pill status online / offline / sistem normal.
+class StatusPill extends StatelessWidget {
+  const StatusPill({
+    super.key,
+    required this.label,
+    required this.ok,
+  });
+
+  final String label;
+  final bool ok;
+
+  static const _danger = Color(0xFFB3261E);
+  static const _dangerSoft = Color(0xFFFFDAD6);
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = ok ? AppColors.secondaryText : _danger;
+    final bg = ok ? AppColors.accent : _dangerSoft;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: AppText.jakarta(
+          11,
+          weight: FontWeight.w700,
+          color: fg,
+          height: 14,
+          spacing: 0.44,
+        ),
+      ),
+    );
+  }
+}
+
+/// Header bagian/section dengan ikon kotak, judul, dan subtitle.
+class SectionHeader extends StatelessWidget {
+  const SectionHeader({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: AppColors.containerHigh,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            icon,
+            size: 18,
+            color: AppColors.primary,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: AppText.jakarta(18, height: 22.5, spacing: -0.18, weight: FontWeight.w700),
+              ),
+              Text(
+                subtitle,
+                style: AppText.inter(12, height: 18, color: AppColors.secondaryText),
+              ),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
     );
   }
 }
@@ -323,38 +303,13 @@ class TipBox extends StatelessWidget {
   }
 }
 
-/// Layout layar setup: header blur di atas konten yang bisa digulir.
-class SetupScaffold extends StatelessWidget {
-  const SetupScaffold({super.key, required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: const SetupHeader(),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          64 + MediaQuery.paddingOf(context).top,
-          20,
-          40 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
-      ),
-    );
-  }
-}
-
 void showSnack(
   BuildContext context,
   String message, {
   IconData icon = Icons.info_outline_rounded,
   Duration duration = const Duration(milliseconds: 2600),
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -394,6 +349,31 @@ void showSnack(
                 ),
               ),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  onAction();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0x44BDECB7)),
+                  ),
+                  child: Text(
+                    actionLabel,
+                    style: AppText.jakarta(
+                      11,
+                      weight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

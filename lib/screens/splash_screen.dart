@@ -6,10 +6,10 @@ import 'package:flutter/material.dart';
 import '../services/mqtt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
-import 'welcome_screen.dart';
+import 'home_screen.dart';
 
 /// Layar loading saat app dibuka. Menyiapkan font, gambar, dan koneksi
-/// server sambil menampilkan animasi, lalu pindah ke layar sambutan.
+/// server sambil menampilkan animasi, lalu pindah langsung ke beranda.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.connectServer = true});
 
@@ -50,16 +50,13 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   Future<void> _boot() async {
     final minWait = Future<void>.delayed(_minDuration);
 
-    // 1. Gambar di layar berikutnya (font sudah dibundel, langsung siap)., supaya tidak muncul telat.
+    // 1. Gambar logo app
     if (mounted) {
-      await Future.wait([
-        precacheImage(const AssetImage(FloraLogo.asset), context),
-        precacheImage(const AssetImage('assets/images/hero_welcome.jpg'), context),
-      ]);
+      await precacheImage(const AssetImage(FloraLogo.asset), context);
     }
     _next();
 
-    // 2. Koneksi server dicoba singkat tanpa memblokir HP jika sinyal desa lemah.
+    // 2. Hubungkan ke server di latar belakang jika diminta
     if (widget.connectServer) {
       unawaited(MqttService.instance.connect());
     }
@@ -69,7 +66,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     if (!mounted) return;
     Navigator.of(context).pushReplacement(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 600),
-      pageBuilder: (_, _, _) => const WelcomeScreen(),
+      pageBuilder: (_, _, _) => HomeScreen(zones: HomeScreen.defaultZones),
       transitionsBuilder: (_, anim, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut), child: child),
     ));
@@ -94,16 +91,16 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // Aksen cahaya lembut di sudut, bersih dan senada dengan desain app.
-          Positioned(
+          // Aksen cahaya lembut di sudut, bersih dan senada dengan desain app (di-cache dengan RepaintBoundary).
+          const Positioned(
             top: -80,
             right: -80,
-            child: _Glow(size: 260, color: const Color(0x66BDECB7)),
+            child: RepaintBoundary(child: _Glow(size: 260, color: Color(0x66BDECB7))),
           ),
-          Positioned(
+          const Positioned(
             bottom: -100,
             left: -90,
-            child: _Glow(size: 300, color: const Color(0x4DBCF0AE)),
+            child: RepaintBoundary(child: _Glow(size: 300, color: Color(0x4DBCF0AE))),
           ),
           SafeArea(
             child: Column(
@@ -157,7 +154,8 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       height: 140,
       child: AnimatedBuilder(
         animation: _pulse,
-        builder: (context, _) {
+        child: const RepaintBoundary(child: FloraLogo(size: 88, onDark: false, shadow: false)),
+        builder: (context, logoChild) {
           return Stack(
             alignment: Alignment.center,
             children: [
@@ -175,7 +173,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                     ),
                   );
                 }),
-              const FloraLogo(size: 88, onDark: false, shadow: false),
+              ?logoChild,
             ],
           );
         },

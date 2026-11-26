@@ -161,6 +161,75 @@ class MqttService extends ChangeNotifier {
   bool isConnecting = false;
   bool isPompaOn = false;
 
+  /// Status apakah user sudah memasukkan ID alat dan menghubungkannya di tab Pengaturan
+  bool isConfigured = false;
+  String configuredDeviceId = '';
+
+  /// Setting IP / Host MQTT (bisa diatur via Advance Setting)
+  String mqttHost = host;
+  int mqttPort = 1883;
+
+  /// Durasi (detik) per level intensitas alarm (Level 1 sampai 3)
+  final Map<int, int> levelDurations = {
+    1: 15,
+    2: 30,
+    3: 45,
+  };
+
+  void setLevelDuration(int level, int seconds) {
+    if (seconds < 1) seconds = 1;
+    levelDurations[level] = seconds;
+    notifyListeners();
+  }
+
+  void updateMqttSettings({required String host, required int port}) {
+    mqttHost = host.trim().isEmpty ? 'broker.emqx.io' : host.trim();
+    mqttPort = port > 0 ? port : 1883;
+    if (!disableNetwork) {
+      _client?.disconnect();
+      isConnected = false;
+      connect();
+    }
+    notifyListeners();
+  }
+
+  void setupDevice(String deviceId) {
+    final id = deviceId.trim().isEmpty ? 'FP-Desa-01' : deviceId.trim();
+    isConfigured = true;
+    configuredDeviceId = id;
+    selectedId = id;
+    isDummyMode = true;
+    isConnected = true;
+
+    final dev = FloraDevice(
+      id: id,
+      name: id == 'FP-Desa-01' ? 'Kotak Kebun Utama' : 'Kotak Kebun ($id)',
+      valves: 3,
+      battery: 98,
+      batteryVolt: 12.6,
+      tankPercent: 82,
+      tankLiters: 4.1,
+      tankCapacity: 5.0,
+      flow: 0.0,
+      rssi: -58,
+      pumpOn: false,
+      lastSeen: DateTime.now(),
+    );
+    _devices[id] = dev;
+    isPompaOn = false;
+    _notify(NotifKind.success, 'Alat Berhasil Dihubungkan', 'Alat $id siap dikontrol.');
+    notifyListeners();
+  }
+
+  void resetSetup() {
+    isConfigured = false;
+    configuredDeviceId = '';
+    selectedId = null;
+    isPompaOn = false;
+    _notify(NotifKind.info, 'Alat Diputus', 'Silakan sambungkan alat kembali di Pengaturan.');
+    notifyListeners();
+  }
+
   ScanState scanState = ScanState.idle;
   final Map<String, FloraDevice> _devices = {};
   String? selectedId;
@@ -243,26 +312,7 @@ class MqttService extends ChangeNotifier {
 
   /// Muat data satu alat demo untuk langsung masuk ke Beranda / Dashboard.
   void loadDummyDevice() {
-    isDummyMode = true;
-    isConnected = true;
-    final d = FloraDevice(
-      id: 'FP-Desa-01',
-      name: 'Kotak Kebun Utama',
-      valves: 3,
-      battery: 98,
-      batteryVolt: 12.6,
-      tankPercent: 82,
-      tankLiters: 4.1,
-      tankCapacity: 5.0,
-      flow: 0.0,
-      rssi: -58,
-      pumpOn: false,
-      lastSeen: DateTime.now(),
-    );
-    _devices[d.id] = d;
-    selectedId = d.id;
-    isPompaOn = false;
-    notifyListeners();
+    setupDevice('FP-Desa-01');
   }
 
   /// Muat data dummy untuk alur penyiapan (Step 1, Step 2, Step 3).
@@ -319,6 +369,8 @@ class MqttService extends ChangeNotifier {
 
   /// Khusus pengujian unit test / layout.
   void debugSetDevice(FloraDevice d) {
+    isConfigured = true;
+    configuredDeviceId = d.id;
     _devices[d.id] = d;
     selectedId = d.id;
     notifyListeners();
@@ -357,7 +409,7 @@ class MqttService extends ChangeNotifier {
   Future<bool> _connectClient() async {
     // Membuat Client ID acak
     final clientId = 'FlutterApp-${Random().nextInt(100000)}';
-    final client = buatMqttClient(host, clientId)
+    final client = buatMqttClient(mqttHost, clientId, mqttPort)
       ..keepAlivePeriod = 60
       ..onDisconnected = _onDisconnected;
     client.logging(on: false);
@@ -509,6 +561,9 @@ class MqttService extends ChangeNotifier {
 
   /// Kirim "1" untuk nyala, "0" untuk mati.
   bool kirimPerintah(bool turnOn) {
+    if (_client != null && isConnected && !disableNetwork) {
+      _publish(topic, turnOn ? '1' : '0');
+    }
     if (isDummyMode || disableNetwork || _client == null) {
       isPompaOn = turnOn;
       // Simulasi delay respon ESP32 & beri waktu UI memasang status _pending

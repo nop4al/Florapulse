@@ -19,7 +19,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void dispose() {
     // Ditandai setelah halaman ditutup supaya sorotan "baru" sempat terlihat.
-    if (_mqtt.unreadCount > 0) _mqtt.markAllRead();
+    // Gunakan addPostFrameCallback agar notifyListeners() tidak dipanggil saat
+    // widget tree sedang locked (unmounting).
+    if (_mqtt.unreadCount > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _mqtt.markAllRead();
+      });
+    }
     super.dispose();
   }
 
@@ -87,6 +93,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             );
           }
           return ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: items.length,
             separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),

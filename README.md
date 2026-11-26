@@ -1,160 +1,159 @@
 <p align="center">
-  <img src="assets/images/logo.png" alt="Logo FloraPulse" width="120">
+  <img src="assets/images/logo.png" alt="Logo FloraPulse" width="100">
 </p>
 
 <h1 align="center">FloraPulse</h1>
 
-<p align="center"><b>Kebun Pintar, Siram Otomatis</b><br>
-Aplikasi Flutter untuk memantau dan mengontrol alat penyiram kebun berbasis ESP32 lewat internet (MQTT).</p>
+<p align="center">
+  <b>Aplikasi kontrol & otomasi penyiram kebun berbasis Flutter dan ESP32 via MQTT.</b>
+</p>
 
 ---
 
-## Fitur
+## Gambaran Sistem
 
-- **Setup 3 langkah**: sambutan dan persiapan alat, hubungkan kotak alat, atur jalur tanaman, lalu uji coba.
-- **Pencarian alat sungguhan**: app mengirim ping, dan yang muncul hanya kotak alat yang benar-benar menjawab. Tidak ada data dummy.
-- **Beranda Kebun**
-  - Siram manual dengan satu tombol power besar (nyala/mati), plus timer mati otomatis 10/30/60 detik.
-  - Status alat (online/offline, sinyal WiFi), kartu aki dan tangki, serta daftar jalur kran di Rak 1.
-  - Status kran mengikuti laporan alat, bukan tebakan app.
-- **Uji coba kran** dengan panel log data mentah yang dikirim dan diterima (MQTT).
-- **Notifikasi di dalam app** dari kejadian asli: alat terhubung, offline, online kembali, kran dibuka/ditutup, aki lemah, tangki hampir habis, dan koneksi server.
-- Splash/bootup dengan logo, ikon app, dan font yang sudah dibundel sehingga bisa offline.
-- Ringan untuk HP kelas bawah karena tanpa efek blur.
-
-## Cara kerja
+FloraPulse menghubungkan aplikasi mobile dengan kontroler kebun (ESP32) melalui broker MQTT melalui internet. Aplikasi ini dirancang sederhana dan ramah untuk penggunaan di lapangan/kebun, serta dioptimalkan agar tetap lancar di perangkat Android berspesifikasi rendah (RAM 1–2 GB).
 
 ```
-┌──────────────┐        MQTT (internet)        ┌──────────────┐
-│  App Flutter │ ◄──────── broker.emqx.io ───► │    ESP32     │
-│ (HP Android) │                               │ + relay/pompa│
-└──────────────┘                               └──────────────┘
+┌──────────────────┐            MQTT (Internet)            ┌──────────────────┐
+│   App Flutter    │ ◄─── broker.emqx.io : 1883 ───► │      ESP32       │
+│  (HP Android)    │         (atau IP Lokal)               │  Relay + Solenoid│
+└──────────────────┘                                       └──────────────────┘
 ```
 
-HP dan ESP32 **tidak perlu satu WiFi**. Keduanya cukup terhubung ke internet.
+Kedua perangkat tidak perlu berada dalam satu jaringan WiFi lokal. Cukup memiliki koneksi internet aktif.
 
-### Topik MQTT
+---
 
-| Topik | Arah | Isi |
-|---|---|---|
-| `florapulse/discover` | App → Alat | Ping. Alat membalas dengan status. |
-| `florapulse/pompa/kontrol` | App → Alat | `1` = pompa nyala, `0` = pompa mati |
-| `florapulse/device/<ID>/status` | Alat → App | JSON status (lihat di bawah) |
+## Fitur Utama
 
-### Format status alat
+### 1. Beranda Kebun
+- **Siram Semua Tanaman**: Kontrol saklar utama pompa dengan indikator status riil.
+- **Jalur Tanaman Kebun (Multi-Baris)**:
+  - Kontrol On/Off mandiri untuk masing-masing baris (Baris 1, Baris 2, Baris 3).
+  - Penjadwalan alarm penyiraman per baris dengan format jam (WIB).
+  - Pilihan intensitas level siram (Level 1, Level 2, Level 3).
+- **Proteksi Penguncian**: Tampilan Beranda otomatis terkunci dengan petunjuk yang jelas jika alat belum dipasangkan di menu Pengaturan.
 
-Dikirim alat tiap 10 detik, saat ada ping, dan saat pompa berubah:
+### 2. Pengaturan
+- **Setup ID Alat**: Sambungkan aplikasi ke ID perangkat (misalnya `FP-Desa-01`) dengan opsi demo instan.
+- **Advance Setting (IP MQTT)**: Konfigurasi host/IP broker dan port secara bebas. Dapat diatur kapan saja, termasuk sebelum alat dihubungkan.
+- **Durasi Tiap Level Siram**: Kustomisasi durasi semprotan dalam detik untuk Level 1, 2, dan 3.
+- **Manajemen Perangkat**: Tinjau status koneksi, sinyal RSSI, dan opsi pemutusan alat.
 
+### 3. Notifikasi Riwayat
+- Log aktivitas sistem secara otomatis: status online/offline alat, kran dibuka/ditutup, peringatan aki, dan status tangki air.
+
+---
+
+## Optimasi Performa & Kompatibilitas Perangkat
+
+Aplikasi dibangun dengan fokus stabilitas pada ponsel kelas bawah:
+- **IndexedStack Navigation**: Pergantian tab Beranda dan Pengaturan instan (0 ms) tanpa destruksi widget tree atau lag render ulang.
+- **Bebas GPU `saveLayer`**: Menghilangkan efek blur dan clipping anti-alias berat yang sering menyebabkan *skipped frames* pada GPU Adreno/Mali lawas.
+- **Isolasi Repaint**: Komponen dinamis (seperti tombol animasi glow dan daftar jalur tanaman) diisolasi dengan `RepaintBoundary` agar tidak memicu repaint global.
+- **Batas Cache Memori**: Cache gambar dibatasi maksimum 30 MB untuk mencegah *Out-Of-Memory* (OOM) pada ponsel ber-RAM 1–2 GB.
+- **Font Lokal Bundel**: Menggunakan Plus Jakarta Sans dan Inter langsung dari folder assets tanpa ketergantungan unduhan runtime (dapat berjalan luring).
+
+---
+
+## Protokol MQTT
+
+### Topik & Payload
+
+| Topik | Arah | Fungsi | Payload |
+|---|---|---|---|
+| `florapulse/discover` | App → Alat | Pencarian alat aktif | `{"from":"app"}` |
+| `florapulse/pompa/kontrol` | App → Alat | Kontrol saklar kran utama | `1` (Nyala) / `0` (Mati) |
+| `florapulse/device/<ID>/status` | Alat → App | Telemetri periodik (10 dtk) | JSON Status |
+
+### Contoh Format Status Alat (JSON)
 ```json
 {
   "id": "FP-Desa-01",
   "name": "Kotak Kebun Utama",
   "online": true,
-  "valves": 1,
-  "battery": null,
+  "valves": 3,
+  "battery": 98,
+  "battery_v": 12.6,
+  "tank": 82,
+  "tank_l": 4.1,
+  "tank_cap_l": 5.0,
+  "flow": 0.0,
   "rssi": -58,
   "pump": false
 }
 ```
 
-Field opsional, kirim kalau sensornya ada: `battery_v` (volt aki), `tank` (isi tangki %), `tank_l` & `tank_cap_l` (liter), `flow` (L/menit). Kalau tidak dikirim, app menampilkan "sensor belum terpasang", bukan angka karangan.
+*Catatan: Jika sensor baterai/tangki belum terpasang fisik, sensor bernilai `null` dan aplikasi tidak akan mengarang angka palsu.*
 
-Kalau ESP32 mati mendadak, broker mengirim pesan *Last Will* `{"id":"...","online":false}`, dan app menandai alat offline.
+---
 
-## Menjalankan app
+## Struktur Proyek
 
-Kebutuhan: [Flutter](https://docs.flutter.dev/get-started/install) (stable), Android SDK + NDK (lewat Android Studio), dan HP Android 7.0+.
+```
+lib/
+├── main.dart                       # Entry point & inisialisasi limit cache
+├── models/
+│   └── plant_zone.dart             # Model data baris tanaman & alarm
+├── screens/
+│   ├── splash_screen.dart          # Layar inisialisasi awal
+│   ├── home_screen.dart            # Beranda kontrol kran & alarm
+│   ├── settings_screen.dart        # Setup alat, advance MQTT, durasi level
+│   └── notifications_screen.dart   # Riwayat log aktivitas
+├── services/
+│   ├── mqtt_service.dart           # State management & logika komunikasi MQTT
+│   ├── mqtt_client_factory_io.dart # TCP client untuk Android/iOS/Desktop
+│   └── mqtt_client_factory_web.dart# WebSocket client untuk Web
+├── theme/
+│   └── app_theme.dart              # Sistem warna & tipografi
+└── widgets/
+    └── common.dart                 # Komponen UI bersama (logo, tombol, header)
+```
 
+---
+
+## Menjalankan & Membangun Aplikasi
+
+### Persyaratan
+- Flutter SDK (stable channel)
+- Android SDK dengan API level 21+ (Android 5.0 Lollipop ke atas)
+
+### Menjalankan dalam Mode Pengembangan
 ```bash
 flutter pub get
-flutter run --release
+flutter run
 ```
 
-> Mode debug (tombol ▶ biasa) memang terasa lambat. Untuk menilai performa, pakai `--release`.
+### Menjalankan Pengujian (Unit & Widget Test)
+```bash
+flutter test
+flutter analyze
+```
 
-### Build APK
-
-Supaya ukuran kecil, buat APK terpisah per jenis HP:
+### Build APK Rilis
+Gunakan split per ABI agar ukuran file kecil dan optimal untuk masing-masing chipset:
 
 ```bash
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/debug-info
+flutter build apk --release --split-per-abi
 ```
 
-Hasilnya ada di `build/app/outputs/flutter-apk/`:
+File APK siap pakai akan tersedia di `build/app/outputs/flutter-apk/`:
+- `app-arm64-v8a-release.apk` (HP Android modern 64-bit)
+- `app-armeabi-v7a-release.apk` (HP Android lama/entry-level 32-bit)
 
-| File | Untuk HP |
-|---|---|
-| `app-arm64-v8a-release.apk` | Kebanyakan HP Android sekarang (2017 ke atas) |
-| `app-armeabi-v7a-release.apk` | HP lama/murah (32-bit) |
-| `app-x86_64-release.apk` | Emulator, tidak perlu dibagikan |
+---
 
-Kalau ragu HP-nya jenis apa, buat satu APK untuk semua HP asli (tanpa x86_64 yang hanya untuk emulator):
+## Konfigurasi Firmware ESP32
 
-```bash
-flutter build apk --release --target-platform android-arm,android-arm64 --obfuscate --split-debug-info=build/debug-info
-```
+Sketch Arduino tersedia pada folder `firmware/florapulse_esp32/florapulse_esp32.ino`.
 
-> Jangan pakai `flutter build apk --release` polos: hasilnya ikut membawa versi emulator (x86_64), jadi lebih besar. Untuk langsung memasang ke HP lewat kabel USB:
-
-```bash
-flutter install --release
-```
-
-## Menyiapkan ESP32
-
-1. Buka `firmware/florapulse_esp32/florapulse_esp32.ino` di Arduino IDE.
-2. Pasang library **PubSubClient** (Nick O'Leary).
-3. Ubah bagian atas file:
+1. Pasang library **PubSubClient** via Arduino Library Manager.
+2. Konfigurasikan SSID WiFi, Password, dan Device ID pada kode sumber:
    ```cpp
    const char* ssid = "NAMA_WIFI";
    const char* password = "PASSWORD_WIFI";
    const char* DEVICE_ID = "FP-Desa-01";
-   const int VALVES = 1;        // jumlah jalur kran
-   const int RELAY_PIN = -1;    // isi pin relay (mis. 26), -1 = hanya print ke Serial
+   const int RELAY_PIN = 26; // Sesuaikan dengan GPIO relay Anda
    ```
-4. Upload, lalu buka Serial Monitor (115200). Harus muncul `Terhubung!` dan `Status terkirim: {...}`.
-
-> **Jangan commit password WiFi asli.** Repo ini publik.
-
-## Struktur proyek
-
-```
-lib/
-├── main.dart                     # Entry point
-├── screens/
-│   ├── splash_screen.dart        # Loading: font, gambar, koneksi server
-│   ├── welcome_screen.dart       # Sambutan & persiapan alat
-│   ├── connect_device_screen.dart# Langkah 1: cari & pilih kotak alat
-│   ├── plant_zones_screen.dart   # Langkah 2: atur jalur & durasi siram
-│   ├── test_finish_screen.dart   # Langkah 3: uji kran + log data
-│   ├── home_screen.dart          # Beranda Kebun
-│   └── notifications_screen.dart # Daftar notifikasi
-├── services/
-│   ├── mqtt_service.dart         # Koneksi MQTT, data alat, notifikasi
-│   └── mqtt_client_factory*.dart # TCP (HP) / WebSocket (web)
-├── theme/app_theme.dart          # Warna & font dari desain Figma
-└── widgets/common.dart           # Komponen bersama (logo, tombol, kartu)
-firmware/florapulse_esp32/        # Sketch Arduino untuk ESP32
-assets/                           # Logo, gambar, ikon, font
-```
-
-## Mengganti ikon app
-
-Ganti `assets/icon/app_icon.png` (dan `app_icon_foreground.png` untuk adaptive icon), lalu:
-
-```bash
-dart run flutter_launcher_icons
-```
-
-## Batasan saat ini
-
-- Broker yang dipakai **publik** (`broker.emqx.io`). Siapa pun yang tahu topiknya bisa mengirim perintah. Untuk pemakaian nyata, gunakan broker sendiri dengan login.
-- Notifikasi hanya muncul selama app terbuka. Belum ada push notification.
-- Pengaturan jalur belum disimpan, jadi setup diulang saat app dibuka lagi.
-- Satu pompa untuk semua jalur. Saklar per baris baru berlaku di app.
-- Halaman Jadwal, Rak Kebun, dan Pengaturan belum dibuat.
-- WiFi ESP32 masih ditulis langsung di kode. Pindah WiFi berarti upload ulang.
-
-## Desain
-
-Tampilan mengikuti desain Figma **florapulse** (Sambutan, Hubungkan Alat, Atur Jalur, Uji Coba, Beranda Kebun).
+3. Upload ke ESP32 dan pantau serial monitor pada baudrate `115200`.

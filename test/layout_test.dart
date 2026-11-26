@@ -6,12 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:florapulse/screens/connect_device_screen.dart';
+import 'package:florapulse/models/plant_zone.dart';
 import 'package:florapulse/screens/home_screen.dart';
 import 'package:florapulse/screens/notifications_screen.dart';
-import 'package:florapulse/screens/plant_zones_screen.dart';
-import 'package:florapulse/screens/test_finish_screen.dart';
-import 'package:florapulse/screens/welcome_screen.dart';
+import 'package:florapulse/screens/settings_screen.dart';
 import 'package:florapulse/services/mqtt_service.dart';
 import 'package:florapulse/theme/app_theme.dart';
 
@@ -53,11 +51,8 @@ void main() {
   });
 
   final screens = <String, Widget Function()>{
-    'Sambutan': () => const WelcomeScreen(),
-    'Hubungkan Alat': () => const ConnectDeviceScreen(),
-    'Atur Jalur': () => const PlantZonesScreen(),
-    'Uji Coba': () => TestFinishScreen(zones: _zones()),
     'Beranda': () => HomeScreen(zones: _zones()),
+    'Pengaturan': () => SettingsScreen(mqtt: MqttService.instance),
     'Notifikasi': () => const NotificationsScreen(),
   };
 
