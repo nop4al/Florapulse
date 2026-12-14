@@ -1,139 +1,389 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <Preferences.h>
 
-// Kredensial Wi-Fi
-const char* ssid = "NAMA_WIFI";         // ganti dengan nama WiFi
-const char* password = "PASSWORD_WIFI"; // ganti dengan password WiFi
+// ============================================================================
+// KONFIGURASI PENGGUNA (Ubah sesuai hardware & jaringan Anda)
+// ============================================================================
+const char* WIFI_SSID     = "NAMA_WIFI";
+const char* WIFI_PASSWORD = "PASSWORD_WIFI";
 
-// Pengaturan MQTT Broker (Menggunakan EMQX Public Broker)
-const char* mqtt_server = "broker.emqx.io";
-const int mqtt_port = 1883;
-const char* mqtt_topic = "florapulse/pompa/kontrol";
+// Pengaturan MQTT Broker (harus sama dengan Advance Setting di aplikasi)
+const char* MQTT_HOST     = "broker.emqx.io";
+const int   MQTT_PORT     = 1883;
+x
+// Identitas alat (samakan DEVICE_ID saat setup di tab Pengaturan aplikasi)
+const char* DEVICE_ID     = "FP-Desa-01";
+const char* DEVICE_NAME   = "Kotak Kebun Utama";
 
-// ---- Identitas alat (tampil di aplikasi) ----
-const char* DEVICE_ID = "FP-Desa-01";
-const char* DEVICE_NAME = "Kotak Kebun Utama";
-const int VALVES = 1;        // jumlah jalur kran/pompa
-const int RELAY_PIN = -1;    // isi pin relay (mis. 26) kalau sudah pasang relay, -1 = belum ada
-// ---------------------------------------------
+// Konfigurasi pin relay 4-channel: {13, 27, 26, 25} (isi -1 jika belum dipasang)
+const int   VALVE_PINS[]   = {13, 27, 26};       // Relay 1 (13), Relay 2 (27), Relay 3 (26) = Baris 1, 2, 3
+const int   PUMP_PIN       = 25;                 // Relay 4 (25) = Pompa utama
+const int   NUM_VALVES     = sizeof(VALVE_PINS) / sizeof(VALVE_PINS[0]);
+const int   LED_PIN        = 2;                  // LED bawaan ESP32 (indikator nyala)
+const int   RESET_PAIR_PIN = 0;                  // Tombol BOOT ESP32 (tahan 3 dtk untuk reset pairing)
 
-// Topik untuk aplikasi menemukan alat
-const char* discover_topic = "florapulse/discover";
-String status_topic = String("florapulse/device/") + DEVICE_ID + "/status";
+// Mayoritas modul relay memakai logika Active-LOW (ubah ke false jika Active-HIGH)
+const bool  RELAY_ACTIVE_LOW = true;
+// ============================================================================
 
-WiFiClient espClient;
-PubSubClient client(espClient);
+// Topik MQTT (sesuai lib/services/mqtt_service.dart di aplikasi Flutter)
+const char* TOPIC_PUMP_CTRL = "florapulse/pompa/kontrol";
+const char* TOPIC_DISCOVER  = "florapulse/discover";
+String      topicStatus;
+String      topicValvePrefix;
+String      topicPair;
+
+WiFiClient   espClient;
+PubSubClient mqtt(espClient);
+Preferences  prefs;
+
+// ID perangkat pemilik tunggal (disimpan permanen di NVS ESP32)
+String pairedOwner = "";
+
 bool pompaNyala = false;
-unsigned long lastStatus = 0;
+bool valveState[3] = {false, false, false};
 
-void setup_wifi() {
-  delay(10);
-  Serial.println();
-  Serial.print("Menghubungkan ke ");
-  Serial.println(ssid);
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\nWiFi terhubung.");
+unsigned long lastStatusMs        = 0;
+unsigned long lastReconnectMs     = 0;
+unsigned long resetBtnPressMs     = 0;
+unsigned long lastOwnerActivityMs = 0;
+const unsigned long STATUS_INTERVAL_MS          = 10000;
+const unsigned long RECONNECT_INTERVAL_MS       = 5000;
+const unsigned long RESET_HOLD_MS               = 3000;
+// Auto-disconnect pairing jika tidak ada respon/aktivitas dari HP pemilik (default: 3 jam)
+const unsigned long OWNER_INACTIVITY_TIMEOUT_MS = 3UL * 60UL * 60UL * 1000UL;
+
+// Ambil nilai string JSON sederhana, contoh: {"cmd":"1","owner":"FP-APP-1234"}
+String extractJsonField(const String& json, const String& key) {
+  String pattern = "\"" + key + "\"";
+  int keyIdx = json.indexOf(pattern);
+  if (keyIdx < 0) return "";
+  int colonIdx = json.indexOf(':', keyIdx + pattern.length());
+  if (colonIdx < 0) return "";
+  int startQuote = json.indexOf('"', colonIdx + 1);
+  if (startQuote < 0) return "";
+  int endQuote = json.indexOf('"', startQuote + 1);
+  if (endQuote < 0) return "";
+  return json.substring(startQuote + 1, endQuote);
 }
 
-// Kirim kabar ke aplikasi: alat hidup + datanya
-void kirimStatus() {
-  String json = String("{\"id\":\"") + DEVICE_ID +
-                "\",\"name\":\"" + DEVICE_NAME +
-                "\",\"online\":true" +
-                ",\"valves\":" + VALVES +
-                ",\"battery\":null" +            // belum ada sensor baterai
-                ",\"rssi\":" + WiFi.RSSI() +
-                ",\"pump\":" + (pompaNyala ? "true" : "false") + "}";
-  client.publish(status_topic.c_str(), json.c_str());
-  lastStatus = millis();
-  Serial.print("Status terkirim: ");
-  Serial.println(json);
+bool isAuthorizedOwner(const String& owner) {
+  if (pairedOwner.length() == 0) return false;
+  return owner.length() > 0 && owner == pairedOwner;
+}
+
+void writeRelay(int pin, bool on) {
+  if (pin < 0) return;
+  const uint8_t level = RELAY_ACTIVE_LOW ? (on ? LOW : HIGH) : (on ? HIGH : LOW);
+  digitalWrite(pin, level);
 }
 
 void setPompa(bool nyala) {
   pompaNyala = nyala;
-  if (RELAY_PIN >= 0) digitalWrite(RELAY_PIN, nyala ? HIGH : LOW);
+  writeRelay(PUMP_PIN, nyala);
+  for (int i = 0; i < NUM_VALVES && i < 3; i++) {
+    valveState[i] = nyala;
+    writeRelay(VALVE_PINS[i], nyala);
+  }
+  if (LED_PIN >= 0) {
+    digitalWrite(LED_PIN, nyala ? HIGH : LOW);
+  }
 }
 
-// Fungsi ini menangani pesan yang masuk dari aplikasi/Node-RED
-void callback(char* topic, byte* message, unsigned int length) {
-  String pesanTemp;
-  for (int i = 0; i < length; i++) {
-    pesanTemp += (char)message[i];
-  }
+void setValve(int index, bool nyala) {
+  if (index < 0 || index >= NUM_VALVES || index >= 3) return;
+  valveState[index] = nyala;
+  writeRelay(VALVE_PINS[index], nyala);
 
-  // Aplikasi sedang mencari alat -> jawab
-  if (String(topic) == discover_topic) {
-    Serial.println("Ping dari aplikasi, membalas...");
+  // Pompa utama menyala jika minimal ada satu kran yang terbuka
+  bool adaNyala = false;
+  for (int i = 0; i < NUM_VALVES && i < 3; i++) {
+    if (valveState[i]) {
+      adaNyala = true;
+      break;
+    }
+  }
+  pompaNyala = adaNyala;
+  writeRelay(PUMP_PIN, pompaNyala);
+  if (LED_PIN >= 0) {
+    digitalWrite(LED_PIN, pompaNyala ? HIGH : LOW);
+  }
+}
+
+void kirimStatus() {
+  if (!mqtt.connected()) return;
+
+  String json = "{";
+  json += "\"id\":\"" + String(DEVICE_ID) + "\",";
+  json += "\"name\":\"" + String(DEVICE_NAME) + "\",";
+  json += "\"online\":true,";
+  json += "\"valves\":" + String(NUM_VALVES) + ",";
+  json += "\"battery\":null,";
+  json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
+  json += "\"pump\":" + String(pompaNyala ? "true" : "false") + ",";
+  json += "\"owner\":" + (pairedOwner.length() > 0 ? ("\"" + pairedOwner + "\"") : "null");
+  json += "}";
+
+  mqtt.publish(topicStatus.c_str(), json.c_str());
+  lastStatusMs = millis();
+  Serial.println("[MQTT] Status terkirim: " + json);
+}
+
+void savePairedOwner(const String& owner) {
+  pairedOwner = owner;
+  prefs.putString("owner", pairedOwner);
+  if (pairedOwner.length() > 0) {
+    lastOwnerActivityMs = millis();
+  }
+}
+
+void touchOwnerActivity() {
+  lastOwnerActivityMs = millis();
+}
+
+void clearPairedOwner() {
+  savePairedOwner("");
+  setPompa(false);
+  Serial.println("[PAIR] Owner di-set ke null. Alat siap dipasangkan ke perangkat baru.");
+  kirimStatus();
+  mqtt.loop();
+}
+
+void forceResetFirmware(const char* reason) {
+  Serial.print("[RESET] Force reset firmware: ");
+  Serial.println(reason);
+  savePairedOwner("");
+  setPompa(false);
+  kirimStatus();
+  mqtt.loop();
+  delay(300);
+  ESP.restart();
+}
+
+void checkOwnerInactivity() {
+  if (pairedOwner.length() == 0) return;
+  if (millis() - lastOwnerActivityMs >= OWNER_INACTIVITY_TIMEOUT_MS) {
+    forceResetFirmware("Timeout tidak ada respon pemilik (3 jam)");
+  }
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  String msg;
+  msg.reserve(length);
+  for (unsigned int i = 0; i < length; i++) {
+    msg += (char)payload[i];
+  }
+  msg.trim();
+
+  String t = String(topic);
+
+  // 1. Ping discovery dari aplikasi
+  if (t == TOPIC_DISCOVER) {
+    Serial.println("[MQTT] Ping discovery diterima, mengirim status...");
     kirimStatus();
     return;
   }
 
-  // Logika memunculkan teks di terminal
-  if (String(topic) == mqtt_topic) {
-    if(pesanTemp == "1"){
-      setPompa(true);
-      Serial.println(">>> POMPA NYALA <<<");
-      kirimStatus();   // konfirmasi ke aplikasi
+  // 2. Pairing & unpairing satu perangkat: florapulse/device/<ID>/pair
+  if (t == topicPair) {
+    String action = extractJsonField(msg, "action");
+    String owner  = extractJsonField(msg, "owner");
+
+    if (action == "pair" && owner.length() > 0) {
+      if (pairedOwner.length() == 0 || pairedOwner == owner) {
+        savePairedOwner(owner);
+        Serial.println("[PAIR] Terkunci ke perangkat: " + pairedOwner);
+      } else {
+        Serial.println("[PAIR] Ditolak! Alat sudah terkunci ke perangkat lain: " + pairedOwner);
+      }
+      kirimStatus();
+      return;
     }
-    else if(pesanTemp == "0"){
+
+    if (action == "ping" && isAuthorizedOwner(owner)) {
+      touchOwnerActivity();
+      return;
+    }
+
+    if (action == "unpair") {
+      if (pairedOwner.length() == 0 || pairedOwner == owner) {
+        clearPairedOwner();
+      } else {
+        Serial.println("[PAIR] Unpair ditolak (bukan pemilik sah).");
+        kirimStatus();
+      }
+      return;
+    }
+    return;
+  }
+
+  // 3. Kontrol pompa utama: wajib berasal dari pemilik sah
+  if (t == TOPIC_PUMP_CTRL) {
+    String owner = extractJsonField(msg, "owner");
+    String cmd   = extractJsonField(msg, "cmd");
+    if (!isAuthorizedOwner(owner)) {
+      Serial.println("[MQTT] Kontrol pompa ditolak (perangkat tidak berizin / belum paired).");
+      kirimStatus();
+      return;
+    }
+    touchOwnerActivity();
+    if (cmd == "1") {
+      setPompa(true);
+      Serial.println(">>> POMPA & SEMUA KRAN NYALA <<<");
+      kirimStatus();
+    } else if (cmd == "0") {
       setPompa(false);
-      Serial.println(">>> POMPA MATI <<<");
-      kirimStatus();   // konfirmasi ke aplikasi
+      Serial.println(">>> POMPA & SEMUA KRAN MATI <<<");
+      kirimStatus();
     } else {
-      Serial.print("Pesan tidak dikenali: ");
-      Serial.println(pesanTemp);
+      Serial.println("[MQTT] Perintah tidak dikenali: " + msg);
+    }
+    return;
+  }
+
+  // 4. Kontrol per kran: florapulse/device/<ID>/valve/<1..3>/kontrol (wajib pemilik sah)
+  if (t.startsWith(topicValvePrefix) && t.endsWith("/kontrol")) {
+    String owner = extractJsonField(msg, "owner");
+    String cmd   = extractJsonField(msg, "cmd");
+    if (!isAuthorizedOwner(owner)) {
+      Serial.println("[MQTT] Kontrol kran ditolak (perangkat tidak berizin / belum paired).");
+      kirimStatus();
+      return;
+    }
+    touchOwnerActivity();
+    int startIdx = topicValvePrefix.length();
+    int endIdx = t.indexOf('/', startIdx);
+    if (endIdx > startIdx) {
+      int valveNum = t.substring(startIdx, endIdx).toInt();
+      if (valveNum >= 1 && valveNum <= NUM_VALVES) {
+        bool nyala = (cmd == "1");
+        setValve(valveNum - 1, nyala);
+        Serial.printf(">>> KRAN %d %s <<<\n", valveNum, nyala ? "NYALA" : "MATI");
+        kirimStatus();
+      }
     }
   }
 }
 
-void reconnect() {
-  while (!client.connected()) {
-    Serial.print("Menghubungkan ke MQTT Broker...");
-    // Membuat Client ID unik
-    String clientId = "ESP32-FloraPulse-Tester-";
-    clientId += String(random(0, 1000));
+void initHardware() {
+  if (LED_PIN >= 0) {
+    pinMode(LED_PIN, OUTPUT);
+    digitalWrite(LED_PIN, LOW);
+  }
+  if (PUMP_PIN >= 0) {
+    pinMode(PUMP_PIN, OUTPUT);
+  }
+  for (int i = 0; i < NUM_VALVES; i++) {
+    if (VALVE_PINS[i] >= 0) {
+      pinMode(VALVE_PINS[i], OUTPUT);
+    }
+  }
+  if (RESET_PAIR_PIN >= 0) {
+    pinMode(RESET_PAIR_PIN, INPUT_PULLUP);
+  }
+  setPompa(false);
+}
 
-    // Pesan "wasiat": dikirim broker otomatis kalau ESP32 mati mendadak
-    String wasiat = String("{\"id\":\"") + DEVICE_ID + "\",\"online\":false}";
+void connectWifiBlocking() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-    if (client.connect(clientId.c_str(), status_topic.c_str(), 1, false, wasiat.c_str())) {
-      Serial.println("Terhubung!");
-      // ESP32 "mendengarkan" topik
-      client.subscribe(mqtt_topic);
-      client.subscribe(discover_topic);
-      kirimStatus();
+  Serial.print("[WiFi] Menghubungkan ke ");
+  Serial.println(WIFI_SSID);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\n[WiFi] Terhubung! IP: " + WiFi.localIP().toString());
+}
+
+void tryReconnectMqtt() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  unsigned long now = millis();
+  if (now - lastReconnectMs < RECONNECT_INTERVAL_MS) return;
+  lastReconnectMs = now;
+
+  String clientId = "ESP32-" + String(DEVICE_ID) + "-" + String(random(1000, 9999));
+  String lwtPayload = "{\"id\":\"" + String(DEVICE_ID) + "\",\"online\":false}";
+
+  Serial.print("[MQTT] Menghubungkan ke " + String(MQTT_HOST) + "... ");
+  if (mqtt.connect(clientId.c_str(), topicStatus.c_str(), 1, false, lwtPayload.c_str())) {
+    Serial.println("Terhubung!");
+    mqtt.subscribe(TOPIC_PUMP_CTRL, 1);
+    mqtt.subscribe(TOPIC_DISCOVER, 1);
+    mqtt.subscribe(topicPair.c_str(), 1);
+    for (int i = 1; i <= NUM_VALVES; i++) {
+      String vt = topicValvePrefix + String(i) + "/kontrol";
+      mqtt.subscribe(vt.c_str(), 1);
+    }
+    kirimStatus();
+  } else {
+    Serial.printf("Gagal (rc=%d), coba lagi 5 detik...\n", mqtt.state());
+  }
+}
+
+void checkManualReset() {
+  // 1. Force reset via tombol BOOT (tahan 3 detik)
+  if (RESET_PAIR_PIN >= 0) {
+    if (digitalRead(RESET_PAIR_PIN) == LOW) {
+      if (resetBtnPressMs == 0) {
+        resetBtnPressMs = millis();
+      } else if (millis() - resetBtnPressMs >= RESET_HOLD_MS) {
+        forceResetFirmware("Tombol BOOT ditekan 3 detik");
+      }
     } else {
-      Serial.print("Gagal, status=");
-      Serial.print(client.state());
-      Serial.println(" Coba lagi dalam 5 detik...");
-      delay(5000);
+      resetBtnPressMs = 0;
+    }
+  }
+
+  // 2. Force reset via Serial Monitor: ketik RESET_PAIR
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    cmd.trim();
+    if (cmd == "RESET_PAIR") {
+      forceResetFirmware("Perintah Serial RESET_PAIR");
     }
   }
 }
 
 void setup() {
   Serial.begin(115200);
-  if (RELAY_PIN >= 0) pinMode(RELAY_PIN, OUTPUT);
-  setPompa(false);
-  setup_wifi();
-  client.setServer(mqtt_server, mqtt_port);
-  client.setCallback(callback);
-  client.setBufferSize(512);
+  randomSeed(esp_random());
+
+  prefs.begin("florapulse", false);
+  pairedOwner = prefs.getString("owner", "");
+  if (pairedOwner.length() > 0) {
+    lastOwnerActivityMs = millis();
+    Serial.println("[PAIR] Memuat pemilik tersimpan: " + pairedOwner);
+  } else {
+    Serial.println("[PAIR] Belum terhubung ke perangkat manapun.");
+  }
+
+  topicStatus      = "florapulse/device/" + String(DEVICE_ID) + "/status";
+  topicValvePrefix = "florapulse/device/" + String(DEVICE_ID) + "/valve/";
+  topicPair        = "florapulse/device/" + String(DEVICE_ID) + "/pair";
+
+  initHardware();
+  connectWifiBlocking();
+
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setCallback(onMqttMessage);
+  mqtt.setBufferSize(512);
 }
 
 void loop() {
-  if (!client.connected()) {
-    reconnect();
-  }
-  client.loop();
+  checkManualReset();
+  checkOwnerInactivity();
 
-  // Kabari aplikasi tiap 10 detik bahwa alat masih hidup
-  if (millis() - lastStatus > 10000) {
-    kirimStatus();
+  if (!mqtt.connected()) {
+    tryReconnectMqtt();
+  } else {
+    mqtt.loop();
+    if (millis() - lastStatusMs >= STATUS_INTERVAL_MS) {
+      kirimStatus();
+    }
   }
 }

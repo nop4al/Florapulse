@@ -37,6 +37,7 @@ void main() {
 
   setUp(() {
     MqttService.disableNetwork = true;
+    MqttService.instance.setManualTimerSeconds(0);
     MqttService.instance.loadDummyDevice();
     MqttService.instance.debugSetDevice(_dummyDevice());
   });
@@ -125,5 +126,56 @@ void main() {
     await tester.pump();
 
     expect(find.text('Level 2'), findsWidgets);
+  });
+
+  testWidgets('Timer Siram Semua Tanaman: preset 15 detik auto-stop dan atur custom',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: HomeScreen(zones: HomeScreen.defaultZones),
+      ),
+    );
+    await tester.pump();
+
+    // Pilih preset 15 detik
+    expect(find.text('Tanpa Batas'), findsOneWidget);
+    expect(find.text('15 detik'), findsOneWidget);
+    expect(find.text('30 detik'), findsOneWidget);
+    expect(find.text('45 detik'), findsOneWidget);
+
+    await tester.tap(find.text('15 detik'));
+    await tester.pump();
+    expect(MqttService.instance.manualTimerSeconds, 15);
+
+    // Nyalakan tombol daya utama
+    await tester.tap(find.byIcon(Icons.power_settings_new));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Kran Terbuka'), findsOneWidget);
+    expect(find.textContaining('Sisa waktu'), findsOneWidget);
+
+    // Majukan waktu 15 detik -> otomatis mati
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Kran Tertutup'), findsOneWidget);
+
+    // Uji timer custom 20 detik
+    await tester.tap(find.text('Atur...'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '20');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(MqttService.instance.manualTimerSeconds, 20);
+    expect(find.text('20 detik ✎'), findsOneWidget);
+
+    // Kembali ke Tanpa Batas
+    await tester.tap(find.text('Tanpa Batas'));
+    await tester.pump();
+    expect(MqttService.instance.manualTimerSeconds, 0);
   });
 }

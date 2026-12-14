@@ -28,12 +28,18 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
   late final AnimationController _pulse =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
+  late final CurvedAnimation _fade = CurvedAnimation(parent: _intro, curve: Curves.easeOut);
+  late final CurvedAnimation _pop = CurvedAnimation(parent: _intro, curve: Curves.easeOutBack);
+  late final Animation<double> _scaleAnim = Tween(begin: 0.6, end: 1.0).animate(_pop);
+  late final Animation<Offset> _slideAnim =
+      Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(_fade);
 
   static const _steps = [
     'Memuat gambar kebun...',
     'Menghubungkan ke server...',
     'Siap!',
   ];
+  static const _waveOffsets = [0.0, 0.5];
   int _step = 0;
   bool _started = false;
 
@@ -64,9 +70,11 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
     await minWait;
     if (!mounted) return;
+    _pulse.stop();
     Navigator.of(context).pushReplacement(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 600),
-      pageBuilder: (_, _, _) => HomeScreen(zones: HomeScreen.defaultZones),
+      pageBuilder: (_, _, _) =>
+          HomeScreen(zones: MqttService.instance.savedZones ?? HomeScreen.defaultZones),
       transitionsBuilder: (_, anim, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut), child: child),
     ));
@@ -78,6 +86,8 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
   @override
   void dispose() {
+    _fade.dispose();
+    _pop.dispose();
     _intro.dispose();
     _pulse.dispose();
     super.dispose();
@@ -85,8 +95,6 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final fade = CurvedAnimation(parent: _intro, curve: Curves.easeOut);
-    final pop = CurvedAnimation(parent: _intro, curve: Curves.easeOutBack);
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
@@ -107,14 +115,14 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
               children: [
                 const Spacer(flex: 3),
                 ScaleTransition(
-                  scale: Tween(begin: 0.6, end: 1.0).animate(pop),
-                  child: FadeTransition(opacity: fade, child: RepaintBoundary(child: _logo())),
+                  scale: _scaleAnim,
+                  child: FadeTransition(opacity: _fade, child: RepaintBoundary(child: _logo())),
                 ),
                 const SizedBox(height: 24),
                 FadeTransition(
-                  opacity: fade,
+                  opacity: _fade,
                   child: SlideTransition(
-                    position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(fade),
+                    position: _slideAnim,
                     child: Column(children: [
                       Text(
                         'FloraPulse',
@@ -160,23 +168,25 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
             alignment: Alignment.center,
             children: [
               // Gelombang halus pastel tanpa membebani GPU.
-              for (final offset in [0.0, 0.5])
-                Builder(builder: (context) {
-                  final t = (_pulse.value + offset) % 1.0;
-                  return Transform.scale(
-                    scale: 0.7 + 0.35 * t,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.accent.withValues(alpha: (1 - t) * 0.4),
-                      ),
-                    ),
-                  );
-                }),
+              for (final offset in _waveOffsets) _buildWave(offset),
               ?logoChild,
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildWave(double offset) {
+    final t = (_pulse.value + offset) % 1.0;
+    return Transform.scale(
+      scale: 0.7 + 0.35 * t,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: AppColors.accent.withValues(alpha: (1 - t) * 0.4),
+        ),
+        child: const SizedBox.expand(),
       ),
     );
   }

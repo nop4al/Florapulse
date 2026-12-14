@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:florapulse/models/plant_zone.dart';
 import 'package:florapulse/screens/home_screen.dart';
 import 'package:florapulse/screens/splash_screen.dart';
 import 'package:florapulse/services/mqtt_service.dart';
@@ -115,5 +117,96 @@ void main() {
 
     expect(MqttService.instance.mqttHost, '192.168.1.50');
     expect(MqttService.instance.mqttPort, 1884);
+  });
+
+  testWidgets('Ganti nama baris tanaman berjalan tanpa error', (WidgetTester tester) async {
+    MqttService.instance.loadDummyDevice();
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(zones: HomeScreen.defaultZones)));
+    await tester.pump();
+
+    // Ketuk nama Baris 1 untuk ganti nama
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Baris 1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ganti Nama Jalur'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Cabai Depan');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cabai Depan'), findsOneWidget);
+  });
+
+  test('Data konfigurasi, durasi, dan jadwal tetap tersimpan setelah initStorage ulang', () async {
+    SharedPreferences.setMockInitialValues({});
+    final mqtt = MqttService.instance;
+    await mqtt.initStorage();
+
+    mqtt.updateMqttSettings(host: '192.168.1.99', port: 1885);
+    mqtt.setupDevice('FP-Kebun-99');
+    mqtt.setLevelDuration(1, 25);
+    final customZones = [
+      PlantZone(
+        name: 'Rak Cabai',
+        location: 'Timur',
+        durationSec: 25,
+        valveIndex: 1,
+        alarms: [ZoneAlarm(id: 'x1', time: const TimeOfDay(hour: 8, minute: 15), level: 2)],
+      ),
+    ];
+    await mqtt.saveZones(customZones);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // Simulasikan state RAM kosong lalu muat ulang dari storage
+    mqtt.isConfigured = false;
+    mqtt.configuredDeviceId = '';
+    mqtt.mqttHost = 'broker.emqx.io';
+    mqtt.mqttPort = 1883;
+    mqtt.levelDurations[1] = 15;
+    mqtt.savedZones = null;
+
+    await mqtt.initStorage();
+
+    expect(mqtt.isConfigured, isTrue);
+    expect(mqtt.configuredDeviceId, 'FP-Kebun-99');
+    expect(mqtt.mqttHost, '192.168.1.99');
+    expect(mqtt.mqttPort, 1885);
+    expect(mqtt.levelDurations[1], 25);
+    expect(mqtt.savedZones, isNotNull);
+    expect(mqtt.savedZones!.first.name, 'Rak Cabai');
+    expect(mqtt.savedZones!.first.alarms.first.time, const TimeOfDay(hour: 8, minute: 15));
+  });
+
+  test('Alat yang terkunci ke perangkat lain memblokir perintah kontrol', () {
+    final mqtt = MqttService.instance;
+    mqtt.debugSetDevice(FloraDevice(
+      id: 'FP-Desa-01',
+      name: 'Kotak Kebun Utama',
+      valves: 3,
+      lastSeen: DateTime.now(),
+      ownerId: 'FP-APP-PERANGKAT-LAIN',
+    ));
+
+    expect(mqtt.isOwnedByOther, isTrue);
+    expect(mqtt.kirimPerintah(true), isFalse);
+    expect(mqtt.kirimPerintahValve(1, true), isFalse);
+  });
+
+  test('Auto-disconnect jika ESP32 tidak merespons >= 3 jam dan bisa connect lagi', () {
+    final mqtt = MqttService.instance;
+    mqtt.setupDevice('FP-Desa-01');
+    mqtt.lastEspResponseAt = DateTime.now().subtract(const Duration(hours: 3, minutes: 1));
+
+    final disconnected = mqtt.checkEspInactivityTimeout();
+
+    expect(disconnected, isTrue);
+    expect(mqtt.isConfigured, isFalse);
+    expect(mqtt.configuredDeviceId, isEmpty);
+
+    // Bisa disambungkan lagi
+    mqtt.setupDevice('FP-Desa-01');
+    expect(mqtt.isConfigured, isTrue);
+    expect(mqtt.configuredDeviceId, 'FP-Desa-01');
   });
 }

@@ -73,14 +73,74 @@ class _HomeScreenState extends State<HomeScreen> {
   late final MqttService _mqtt = widget.mqttService ?? MqttService.instance;
   late final List<PlantZone> _zones = widget.zones.isNotEmpty
       ? List.of(widget.zones)
-      : HomeScreen.defaultZones;
+      : (_mqtt.savedZones != null ? List.of(_mqtt.savedZones!) : HomeScreen.defaultZones);
 
   int _currentTab = 0; // 0: Beranda, 1: Pengaturan
+  Timer? _alarmTimer;
+  final Set<String> _triggeredAlarms = {};
+  final Map<int, Timer> _zoneStopTimers = {};
 
   @override
   void initState() {
     super.initState();
     if (!_mqtt.isConnected) _mqtt.connect();
+    _alarmTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkAlarms());
+  }
+
+  @override
+  void dispose() {
+    _alarmTimer?.cancel();
+    for (final t in _zoneStopTimers.values) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
+  void _checkAlarms() {
+    if (!mounted || !_mqtt.isConfigured) return;
+    final now = DateTime.now();
+    for (final zone in _zones) {
+      for (final alarm in zone.alarms) {
+        if (!alarm.enabled) continue;
+        if (alarm.time.hour == now.hour && alarm.time.minute == now.minute) {
+          final key =
+              '${zone.valveIndex}_${alarm.id}_${now.year}-${now.month}-${now.day}_${now.hour}:${now.minute}';
+          if (_triggeredAlarms.add(key)) {
+            _startZoneByAlarm(zone, alarm);
+          }
+        }
+      }
+    }
+  }
+
+  void _startZoneByAlarm(PlantZone zone, ZoneAlarm alarm) {
+    final durasi = _mqtt.levelDurations[alarm.level] ?? 30;
+    setState(() => zone.isWatering = true);
+    _mqtt.kirimPerintahValve(zone.valveIndex, true);
+    _mqtt.addNotification(
+      NotifKind.info,
+      'Penyiraman Dimulai (${zone.name})',
+      'Jadwal ${alarm.timeFormatted} aktif (Level ${alarm.level} • $durasi dtk).',
+    );
+    if (mounted) {
+      showSnack(
+        context,
+        '${zone.name} mulai menyiram otomatis ($durasi dtk).',
+        icon: Icons.alarm_on_rounded,
+      );
+    }
+
+    _zoneStopTimers[zone.valveIndex]?.cancel();
+    _zoneStopTimers[zone.valveIndex] = Timer(Duration(seconds: durasi), () {
+      if (!mounted) return;
+      setState(() => zone.isWatering = false);
+      _mqtt.kirimPerintahValve(zone.valveIndex, false);
+      _mqtt.addNotification(
+        NotifKind.success,
+        'Penyiraman Selesai (${zone.name})',
+        '${zone.name} selesai menyiram otomatis selama $durasi detik.',
+      );
+    });
   }
 
   void _goToSettings() {
@@ -162,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildHomeTab(EdgeInsets pad) {
     return ListenableBuilder(
       listenable: _mqtt,
-      builder: (context, _) {
+      builder: (context, configuredChild) {
         // Jika alat belum disetup, tutup halaman Beranda dengan tampilan kunci/setup
         if (!_mqtt.isConfigured) {
           return Center(
@@ -222,55 +282,67 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
 
-        final device = _mqtt.selected;
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            64 + pad.top + 8,
-            16,
-            80 + pad.bottom + 24,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Hero Section: Sapaan & Status
-              _Greeting(
-                device: device,
+        return configuredChild!;
+      },
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          64 + pad.top + 8,
+          16,
+          80 + pad.bottom + 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Hero Section: Sapaan & Status
+            ListenableBuilder(
+              listenable: _mqtt,
+              builder: (context, _) => _Greeting(
+                device: _mqtt.selected,
                 connected: _mqtt.isConnected,
                 isConfigured: _mqtt.isConfigured,
               ),
-              const SizedBox(height: 24),
+            ),
+            const SizedBox(height: 24),
 
-              // Hero Section: Tombol Siram Utama
-              _ManualWatering(
+            // Hero Section: Tombol Siram Utama
+            _ManualWatering(
+              mqtt: _mqtt,
+              activeZones: _zones.where((z) => z.enabled).length,
+              onRequireSetup: _showSetupRequiredDialog,
+            ),
+            const SizedBox(height: 24),
+
+            // Section 2: Menampilkan Semua Baris dengan Dropdown Alarm & On/Off
+            RepaintBoundary(
+              child: _PlantZonesSection(
+                zones: _zones,
                 mqtt: _mqtt,
-                activeZones: _zones.where((z) => z.enabled).length,
-                onRequireSetup: _showSetupRequiredDialog,
+                onGoToSettings: _showSetupRequiredDialog,
+                onCheckAlarms: _checkAlarms,
               ),
-              const SizedBox(height: 24),
+            ),
 
-              // Section 2: Menampilkan Semua Baris dengan Dropdown Alarm & On/Off
-              RepaintBoundary(
-                child: _PlantZonesSection(
-                  zones: _zones,
-                  mqtt: _mqtt,
-                  onGoToSettings: _showSetupRequiredDialog,
-                ),
-              ),
-
-              if (!_mqtt.isConnected && !_mqtt.isConnecting && _mqtt.isConfigured) ...[
-                const SizedBox(height: 20),
-                PrimaryButton(
-                  label: 'Hubungkan Ulang ke Server',
-                  leading: Icons.refresh,
-                  onPressed: _mqtt.connect,
-                ),
-              ],
-            ],
-          ),
-        );
-      },
+            ListenableBuilder(
+              listenable: _mqtt,
+              builder: (context, _) {
+                if (!_mqtt.isConnected && !_mqtt.isConnecting && _mqtt.isConfigured) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 20),
+                    child: PrimaryButton(
+                      label: 'Hubungkan Ulang ke Server',
+                      leading: Icons.refresh,
+                      onPressed: _mqtt.connect,
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -468,9 +540,12 @@ class _Greeting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ownedByOther = MqttService.instance.isOwnedByOther;
     final online = connected && (device?.isFresh ?? false);
     final status = !isConfigured
         ? 'BELUM DI-SETUP'
+        : ownedByOther
+        ? 'TERKUNCI PERANGKAT LAIN'
         : !connected
         ? 'SERVER TERPUTUS'
         : device == null
@@ -491,7 +566,7 @@ class _Greeting extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            StatusPill(label: status, ok: online && isConfigured),
+            StatusPill(label: status, ok: online && isConfigured && !ownedByOther),
           ],
         ),
         const SizedBox(height: 4),
@@ -517,11 +592,13 @@ class _PlantZonesSection extends StatefulWidget {
     required this.zones,
     required this.mqtt,
     required this.onGoToSettings,
+    this.onCheckAlarms,
   });
 
   final List<PlantZone> zones;
   final MqttService mqtt;
   final VoidCallback onGoToSettings;
+  final VoidCallback? onCheckAlarms;
 
   @override
   State<_PlantZonesSection> createState() => _PlantZonesSectionState();
@@ -544,21 +621,27 @@ class _PlantZonesSectionState extends State<_PlantZonesSection> {
         const SizedBox(height: 14),
         for (final (i, zone) in widget.zones.indexed) ...[
           if (i > 0) const SizedBox(height: 12),
-          _ZoneItemCard(
-            zone: zone,
-            isExpanded: _expanded.contains(i),
-            onToggleExpand: () {
-              setState(() {
-                if (_expanded.contains(i)) {
-                  _expanded.remove(i);
-                } else {
-                  _expanded.add(i);
-                }
-              });
-            },
-            mqtt: widget.mqtt,
-            onGoToSettings: widget.onGoToSettings,
-            onUpdate: () => setState(() {}),
+          RepaintBoundary(
+            child: _ZoneItemCard(
+              zone: zone,
+              isExpanded: _expanded.contains(i),
+              onToggleExpand: () {
+                setState(() {
+                  if (_expanded.contains(i)) {
+                    _expanded.remove(i);
+                  } else {
+                    _expanded.add(i);
+                  }
+                });
+              },
+              mqtt: widget.mqtt,
+              onGoToSettings: widget.onGoToSettings,
+              onUpdate: () {
+                setState(() {});
+                unawaited(widget.mqtt.saveZones(widget.zones));
+              },
+              onCheckAlarms: widget.onCheckAlarms,
+            ),
           ),
         ],
       ],
@@ -574,6 +657,7 @@ class _ZoneItemCard extends StatelessWidget {
     required this.mqtt,
     required this.onGoToSettings,
     required this.onUpdate,
+    this.onCheckAlarms,
   });
 
   final PlantZone zone;
@@ -582,11 +666,31 @@ class _ZoneItemCard extends StatelessWidget {
   final MqttService mqtt;
   final VoidCallback onGoToSettings;
   final VoidCallback onUpdate;
+  final VoidCallback? onCheckAlarms;
+
+  Future<void> _renameZone(BuildContext context) async {
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameZoneDialog(initialName: zone.name),
+    );
+
+    if (newName != null && newName.isNotEmpty && newName != zone.name) {
+      zone.name = newName;
+      onUpdate();
+      if (context.mounted) {
+        showSnack(
+          context,
+          'Nama baris diubah menjadi "$newName".',
+          icon: Icons.check_circle_outline,
+        );
+      }
+    }
+  }
 
   Future<void> _addAlarm(BuildContext context) async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: const TimeOfDay(hour: 6, minute: 0),
+      initialTime: TimeOfDay.now(),
     );
     if (picked != null) {
       zone.alarms.add(
@@ -604,6 +708,7 @@ class _ZoneItemCard extends StatelessWidget {
           icon: Icons.alarm_add,
         );
       }
+      onCheckAlarms?.call();
     }
   }
 
@@ -622,6 +727,7 @@ class _ZoneItemCard extends StatelessWidget {
           icon: Icons.check,
         );
       }
+      onCheckAlarms?.call();
     }
   }
 
@@ -630,8 +736,24 @@ class _ZoneItemCard extends StatelessWidget {
       onGoToSettings();
       return;
     }
+    if (mqtt.isOwnedByOther) {
+      showSnack(
+        context,
+        'Alat sedang terhubung ke perangkat lain.',
+        icon: Icons.lock_outline_rounded,
+      );
+      return;
+    }
 
     zone.isWatering = !zone.isWatering;
+    mqtt.kirimPerintahValve(zone.valveIndex, zone.isWatering);
+    mqtt.addNotification(
+      NotifKind.info,
+      zone.isWatering ? '${zone.name} dinyalakan' : '${zone.name} dimatikan',
+      zone.isWatering
+          ? 'Penyiraman manual ${zone.name} dimulai.'
+          : 'Penyiraman manual ${zone.name} dihentikan.',
+    );
     onUpdate();
     showSnack(
       context,
@@ -653,7 +775,7 @@ class _ZoneItemCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Baris: Icon, Title, Tombol Siram Baris, & Tombol Dropdown
+          // Header Baris: Icon, Title (+ tombol rename), Tombol Siram Baris, & Tombol Dropdown
           InkWell(
             onTap: onToggleExpand,
             child: Padding(
@@ -675,11 +797,31 @@ class _ZoneItemCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      zone.name,
-                      style: AppText.jakarta(17, weight: FontWeight.w700, spacing: -0.2),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: InkWell(
+                      onTap: () => _renameZone(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                zone.name,
+                                style: AppText.jakarta(17, weight: FontWeight.w700, spacing: -0.2),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.edit_outlined,
+                              size: 15,
+                              color: AppColors.secondaryText,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -926,29 +1068,138 @@ class _ManualWateringState extends State<_ManualWatering>
     duration: const Duration(milliseconds: 1400),
   );
 
+  static const _presetDurations = [0, 15, 30, 45];
+
   bool _on = false;
+  bool _online = false;
+  bool _configured = false;
+  int _selectedTimerSec = 0;
+  int _remainingSec = 0;
   bool? _pending;
   Timer? _replyTimeout;
+  Timer? _countdownTimer;
+
+  bool get _computeOnline {
+    final device = widget.mqtt.selected;
+    return widget.mqtt.isConnected && (device?.isFresh ?? false);
+  }
+
+  void _syncGlow() {
+    final active = _pending ?? _on;
+    if (active && !_glow.isAnimating) {
+      _glow.repeat(reverse: true);
+    } else if (!active && _glow.isAnimating) {
+      _glow.stop();
+      _glow.reset();
+    }
+  }
+
+  void _stopCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _remainingSec = 0;
+  }
+
+  void _startCountdown(int seconds) {
+    _stopCountdown();
+    if (seconds <= 0) return;
+    _remainingSec = seconds;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_remainingSec <= 1) {
+        _stopCountdown();
+        if (_on || _pending == true) {
+          _send(false);
+          widget.mqtt.addNotification(
+            NotifKind.success,
+            'Timer Siram Selesai',
+            'Kran utama otomatis ditutup setelah $seconds detik.',
+          );
+          showSnack(
+            context,
+            'Timer selesai. Kran utama otomatis ditutup.',
+            icon: Icons.timer_off_outlined,
+          );
+        } else {
+          setState(() {});
+        }
+      } else {
+        setState(() => _remainingSec--);
+      }
+    });
+  }
+
+  void _selectTimer(int seconds) {
+    widget.mqtt.setManualTimerSeconds(seconds);
+    setState(() {
+      _selectedTimerSec = seconds;
+      if (_on || _pending == true) {
+        if (seconds > 0) {
+          _startCountdown(seconds);
+        } else {
+          _stopCountdown();
+        }
+      }
+    });
+  }
+
+  Future<void> _pickCustomTimer() async {
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (_) => _CustomTimerDialog(
+        initialSeconds: _selectedTimerSec > 0 ? _selectedTimerSec : 60,
+      ),
+    );
+    if (picked != null && picked > 0 && mounted) {
+      _selectTimer(picked);
+    }
+  }
+
+  String _formatDuration(int sec) {
+    if (sec <= 0) return 'Tanpa Batas';
+    if (sec >= 60 && sec % 60 == 0) return '${sec ~/ 60} menit';
+    return '$sec detik';
+  }
 
   @override
   void initState() {
     super.initState();
     _on = widget.mqtt.isPompaOn;
+    _online = _computeOnline;
+    _configured = widget.mqtt.isConfigured;
+    _selectedTimerSec = widget.mqtt.manualTimerSeconds;
     widget.mqtt.addListener(_onMqtt);
-    if (_on) _glow.repeat(reverse: true);
+    _syncGlow();
   }
 
   void _onMqtt() {
     if (!mounted) return;
     final p = widget.mqtt.isPompaOn;
-    if (p != _on || _pending != null) {
+    final online = _computeOnline;
+    final configured = widget.mqtt.isConfigured;
+    final timerSec = widget.mqtt.manualTimerSeconds;
+    if (p != _on ||
+        online != _online ||
+        configured != _configured ||
+        timerSec != _selectedTimerSec ||
+        _pending != null) {
       setState(() {
         _on = p;
+        _online = online;
+        _configured = configured;
+        _selectedTimerSec = timerSec;
+        if (!p && _pending != true) {
+          _stopCountdown();
+        }
         if (_pending == p) {
           _pending = null;
           _replyTimeout?.cancel();
         }
       });
+      _syncGlow();
     }
   }
 
@@ -956,17 +1207,30 @@ class _ManualWateringState extends State<_ManualWatering>
   void dispose() {
     widget.mqtt.removeListener(_onMqtt);
     _replyTimeout?.cancel();
+    _stopCountdown();
     _glow.dispose();
     super.dispose();
   }
 
   void _send(bool target) {
     _replyTimeout?.cancel();
+    if (target) {
+      if (_selectedTimerSec > 0) {
+        _startCountdown(_selectedTimerSec);
+      } else {
+        _stopCountdown();
+      }
+    } else {
+      _stopCountdown();
+    }
     setState(() => _pending = target);
+    _syncGlow();
 
     final ok = widget.mqtt.kirimPerintah(target);
     if (!ok && !widget.mqtt.isDummyMode) {
+      _stopCountdown();
       setState(() => _pending = null);
+      _syncGlow();
       showSnack(
         context,
         'Belum terhubung ke server. Perintah tidak terkirim.',
@@ -982,7 +1246,9 @@ class _ManualWateringState extends State<_ManualWatering>
 
     _replyTimeout = Timer(const Duration(seconds: 5), () {
       if (!mounted || _pending == null) return;
+      _stopCountdown();
       setState(() => _pending = null);
+      _syncGlow();
       showSnack(
         context,
         'Alat tidak merespons. Cek kotak alat.',
@@ -996,9 +1262,16 @@ class _ManualWateringState extends State<_ManualWatering>
       widget.onRequireSetup?.call();
       return;
     }
+    if (widget.mqtt.isOwnedByOther) {
+      showSnack(
+        context,
+        'Alat sedang terhubung ke perangkat lain.',
+        icon: Icons.lock_outline_rounded,
+      );
+      return;
+    }
 
-    final device = widget.mqtt.selected;
-    final online = widget.mqtt.isConnected && (device?.isFresh ?? false);
+    final online = _computeOnline;
 
     if (!online) {
       showSnack(
@@ -1014,7 +1287,9 @@ class _ManualWateringState extends State<_ManualWatering>
     if (target) {
       showSnack(
         context,
-        'Kran dibuka. Menyiram semua tanaman.',
+        _selectedTimerSec > 0
+            ? 'Kran dibuka. Menyiram semua tanaman (${_formatDuration(_selectedTimerSec)}).'
+            : 'Kran dibuka. Menyiram semua tanaman.',
         icon: Icons.water_drop_outlined,
       );
     } else {
@@ -1028,21 +1303,14 @@ class _ManualWateringState extends State<_ManualWatering>
 
   @override
   Widget build(BuildContext context) {
-    final device = widget.mqtt.selected;
-    final online = widget.mqtt.isConnected && (device?.isFresh ?? false);
+    final online = _online;
     final waiting = _pending != null;
     final on = _pending ?? _on;
-
-    if (on && !_glow.isAnimating) {
-      _glow.repeat(reverse: true);
-    } else if (!on && _glow.isAnimating) {
-      _glow.stop();
-      _glow.reset();
-    }
+    final isCustom = !_presetDurations.contains(_selectedTimerSec);
 
     final String status;
     final String sub;
-    if (!widget.mqtt.isConfigured) {
+    if (!_configured) {
       status = 'Alat Belum Di-setup';
       sub = 'Ketuk untuk membuka menu Pengaturan';
     } else if (!online) {
@@ -1053,7 +1321,9 @@ class _ManualWateringState extends State<_ManualWatering>
       sub = 'Menunggu konfirmasi alat';
     } else if (on) {
       status = 'Kran Terbuka';
-      sub = 'Menyiram terus • Ketuk tombol daya untuk menutup';
+      sub = _remainingSec > 0
+          ? 'Sisa waktu $_remainingSec detik • Ketuk tombol daya untuk menutup'
+          : 'Menyiram terus • Ketuk tombol daya untuk menutup';
     } else {
       status = 'Kran Tertutup';
       sub = 'Ketuk tombol daya untuk menyiram semua tanaman';
@@ -1128,8 +1398,146 @@ class _ManualWateringState extends State<_ManualWatering>
             textAlign: TextAlign.center,
             style: AppText.inter(12, height: 18),
           ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.timer_outlined, size: 15, color: AppColors.primary),
+              const SizedBox(width: 6),
+              Text(
+                'TIMER SIRAM',
+                style: AppText.jakarta(
+                  11,
+                  weight: FontWeight.w700,
+                  color: AppColors.onSurfaceVariant,
+                  spacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final sec in _presetDurations)
+                _TimerChip(
+                  label: _formatDuration(sec),
+                  selected: _selectedTimerSec == sec,
+                  onTap: () => _selectTimer(sec),
+                ),
+              _TimerChip(
+                label: isCustom ? '${_formatDuration(_selectedTimerSec)} ✎' : 'Atur...',
+                selected: isCustom,
+                onTap: _pickCustomTimer,
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _TimerChip extends StatelessWidget {
+  const _TimerChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.container,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Text(
+            label,
+            style: AppText.jakarta(
+              11.5,
+              weight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomTimerDialog extends StatefulWidget {
+  const _CustomTimerDialog({required this.initialSeconds});
+
+  final int initialSeconds;
+
+  @override
+  State<_CustomTimerDialog> createState() => _CustomTimerDialogState();
+}
+
+class _CustomTimerDialogState extends State<_CustomTimerDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialSeconds.toString());
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          const Icon(Icons.timer_outlined, color: AppColors.primary, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Atur Timer Siram',
+              style: AppText.jakarta(16, weight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: TextField(
+        controller: _ctrl,
+        keyboardType: TextInputType.number,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Durasi (dalam detik)',
+          hintText: 'Contoh: 60',
+          border: OutlineInputBorder(),
+        ),
+        style: AppText.jakarta(14),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final sec = int.tryParse(_ctrl.text.trim());
+            if (sec != null && sec > 0) {
+              Navigator.of(context).pop(sec.clamp(1, 3600));
+            }
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
     );
   }
 }
@@ -1152,63 +1560,135 @@ class _PowerButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const size = 100.0;
+    const outerSize = 128.0;
     return Semantics(
       button: true,
       enabled: enabled,
       label: on ? 'Matikan kran penyiraman' : 'Nyalakan kran penyiraman',
-      child: AnimatedBuilder(
-        animation: glow,
-        builder: (context, child) {
-          final ringColor = on
-              ? Color.lerp(
-                  const Color(0x66BDECB7),
-                  const Color(0xCC2D5A27),
-                  glow.value,
-                )!
-              : const Color(0x1A2D5A27);
-          final spread = on ? 4.0 + 4.0 * glow.value : 0.0;
-
-          return Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: ringColor,
-                  blurRadius: on ? 16 : 8,
-                  spreadRadius: spread,
+      child: SizedBox(
+        width: outerSize,
+        height: outerSize,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Cincin denyut via Transform.scale + Opacity tanpa animasi blur BoxShadow (ringan di GPU).
+            if (on)
+              AnimatedBuilder(
+                animation: glow,
+                builder: (context, ring) {
+                  final scale = 0.84 + 0.16 * glow.value;
+                  final opacity = 0.55 - 0.25 * glow.value;
+                  return Transform.scale(
+                    scale: scale,
+                    child: Opacity(opacity: opacity, child: ring),
+                  );
+                },
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.accent,
+                  ),
+                  child: SizedBox.expand(),
                 ),
-              ],
+              ),
+            Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: on ? AppShadows.card : AppShadows.soft,
+              ),
+              child: Material(
+                shape: const CircleBorder(),
+                color: on ? AppColors.primary : AppColors.container,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: enabled ? onTap : null,
+                  child: Center(
+                    child: waiting
+                        ? const SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              valueColor: AlwaysStoppedAnimation(Colors.white),
+                            ),
+                          )
+                        : Icon(
+                            Icons.power_settings_new,
+                            size: 44,
+                            color: on ? Colors.white : AppColors.primary,
+                          ),
+                  ),
+                ),
+              ),
             ),
-            child: child,
-          );
-        },
-        child: Material(
-          shape: const CircleBorder(),
-          color: on ? AppColors.primary : AppColors.container,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: enabled ? onTap : null,
-            child: Center(
-              child: waiting
-                  ? const SizedBox(
-                      width: 32,
-                      height: 32,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        valueColor: AlwaysStoppedAnimation(Colors.white),
-                      ),
-                    )
-                  : Icon(
-                      Icons.power_settings_new,
-                      size: 44,
-                      color: on ? Colors.white : AppColors.primary,
-                    ),
-            ),
-          ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _RenameZoneDialog extends StatefulWidget {
+  const _RenameZoneDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameZoneDialog> createState() => _RenameZoneDialogState();
+}
+
+class _RenameZoneDialogState extends State<_RenameZoneDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          const Icon(Icons.edit_outlined, color: AppColors.primary, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Ganti Nama Jalur',
+              style: AppText.jakarta(16, weight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: TextField(
+        controller: _ctrl,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(
+          labelText: 'Nama Lokasi / Tanaman',
+          hintText: 'cth: Cabai Depan, Kebun Pak RT',
+          border: OutlineInputBorder(),
+        ),
+        style: AppText.jakarta(14),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final text = _ctrl.text.trim();
+            if (text.isNotEmpty) {
+              Navigator.of(context).pop(text);
+            }
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
     );
   }
 }

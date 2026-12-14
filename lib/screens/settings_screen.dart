@@ -24,12 +24,40 @@ class SettingsScreen extends StatefulWidget {
 /// Dialog untuk mengatur IP / Host dan Port Broker MQTT.
 /// Bisa diakses kapan saja, baik sebelum maupun sesudah alat terhubung.
 void showAdvanceSettingMqttDialog(BuildContext context, MqttService mqtt) {
-  final hostCtrl = TextEditingController(text: mqtt.mqttHost);
-  final portCtrl = TextEditingController(text: mqtt.mqttPort.toString());
-
   showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (_) => _AdvanceSettingMqttDialog(mqtt: mqtt, parentContext: context),
+  );
+}
+
+class _AdvanceSettingMqttDialog extends StatefulWidget {
+  const _AdvanceSettingMqttDialog({
+    required this.mqtt,
+    required this.parentContext,
+  });
+
+  final MqttService mqtt;
+  final BuildContext parentContext;
+
+  @override
+  State<_AdvanceSettingMqttDialog> createState() => _AdvanceSettingMqttDialogState();
+}
+
+class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
+  late final TextEditingController _hostCtrl = TextEditingController(text: widget.mqtt.mqttHost);
+  late final TextEditingController _portCtrl =
+      TextEditingController(text: widget.mqtt.mqttPort.toString());
+
+  @override
+  void dispose() {
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
@@ -54,7 +82,7 @@ void showAdvanceSettingMqttDialog(BuildContext context, MqttService mqtt) {
             ),
             const SizedBox(height: 16),
             TextField(
-              controller: hostCtrl,
+              controller: _hostCtrl,
               decoration: const InputDecoration(
                 labelText: 'Host / IP Broker',
                 hintText: 'broker.emqx.io atau IP Lokal',
@@ -65,7 +93,7 @@ void showAdvanceSettingMqttDialog(BuildContext context, MqttService mqtt) {
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: portCtrl,
+              controller: _portCtrl,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: 'Port',
@@ -81,35 +109,37 @@ void showAdvanceSettingMqttDialog(BuildContext context, MqttService mqtt) {
       actions: [
         TextButton(
           onPressed: () {
-            hostCtrl.text = 'broker.emqx.io';
-            portCtrl.text = '1883';
+            _hostCtrl.text = 'broker.emqx.io';
+            _portCtrl.text = '1883';
           },
           child: const Text('Reset Default'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
         FilledButton(
           onPressed: () {
-            final port = int.tryParse(portCtrl.text.trim()) ?? 1883;
-            final host = hostCtrl.text.trim().isEmpty ? 'broker.emqx.io' : hostCtrl.text.trim();
-            mqtt.updateMqttSettings(
+            final port = int.tryParse(_portCtrl.text.trim()) ?? 1883;
+            final host = _hostCtrl.text.trim().isEmpty ? 'broker.emqx.io' : _hostCtrl.text.trim();
+            widget.mqtt.updateMqttSettings(
               host: host,
               port: port,
             );
-            Navigator.of(ctx).pop();
-            showSnack(
-              context,
-              'Konfigurasi MQTT disimpan: $host:$port',
-              icon: Icons.check,
-            );
+            Navigator.of(context).pop();
+            if (widget.parentContext.mounted) {
+              showSnack(
+                widget.parentContext,
+                'Konfigurasi MQTT disimpan: $host:$port',
+                icon: Icons.check,
+              );
+            }
           },
           child: const Text('Simpan'),
         ),
       ],
-    ),
-  );
+    );
+  }
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
