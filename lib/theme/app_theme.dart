@@ -24,8 +24,7 @@ class AppColors {
 
 class AppShadows {
   static const card = [
-    BoxShadow(color: Color(0x1A000000), offset: Offset(0, 4), blurRadius: 6, spreadRadius: -1),
-    BoxShadow(color: Color(0x1A000000), offset: Offset(0, 2), blurRadius: 4, spreadRadius: -2),
+    BoxShadow(color: Color(0x16154212), offset: Offset(0, 3), blurRadius: 6),
   ];
   static const soft = [
     BoxShadow(color: Color(0x0D000000), offset: Offset(0, 1), blurRadius: 2),
@@ -82,6 +81,7 @@ class AppText {
 ThemeData buildAppTheme() {
   return ThemeData(
     useMaterial3: true,
+    splashFactory: InkRipple.splashFactory,
     scaffoldBackgroundColor: AppColors.background,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,

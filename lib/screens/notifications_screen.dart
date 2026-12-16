@@ -29,8 +29,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.dispose();
   }
 
-  static String _waktu(DateTime t) {
-    final d = DateTime.now().difference(t);
+  static String _waktu(DateTime t, DateTime now) {
+    final d = now.difference(t);
     if (d.inMinutes < 1) return 'Baru saja';
     if (d.inHours < 1) return '${d.inMinutes} mnt lalu';
     if (d.inDays < 1) return '${d.inHours} jam lalu';
@@ -92,6 +92,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ),
             );
           }
+          final now = DateTime.now();
           return ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -119,7 +120,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                       weight: n.read ? FontWeight.w600 : FontWeight.w700,
                                       height: 20)),
                             ),
-                            Text(_waktu(n.time),
+                            Text(_waktu(n.time, now),
                                 style: AppText.inter(11, color: AppColors.secondary)),
                           ]),
                           const SizedBox(height: 2),

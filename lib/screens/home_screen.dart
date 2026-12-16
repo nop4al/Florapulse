@@ -84,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     if (!_mqtt.isBrokerConnected) _mqtt.connect();
-    _alarmTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkAlarms());
+    _alarmTimer = Timer.periodic(const Duration(seconds: 15), (_) => _checkAlarms());
   }
 
   @override
@@ -195,23 +195,31 @@ class _HomeScreenState extends State<HomeScreen> {
           MaterialPageRoute(builder: (_) => const NotificationsScreen()),
         ),
       ),
-      bottomNavigationBar: _BottomNav(
-        currentIndex: _currentTab,
-        onTap: (i) => setState(() => _currentTab = i),
+      bottomNavigationBar: RepaintBoundary(
+        child: _BottomNav(
+          currentIndex: _currentTab,
+          onTap: (i) => setState(() => _currentTab = i),
+        ),
       ),
       body: IndexedStack(
         index: _currentTab,
         children: [
-          _buildHomeTab(pad),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              0,
-              64 + pad.top + 8,
-              0,
-              80 + pad.bottom + 24,
-            ),
-            child: SettingsScreen(
-              mqtt: _mqtt,
+          TickerMode(
+            enabled: _currentTab == 0,
+            child: _buildHomeTab(pad),
+          ),
+          TickerMode(
+            enabled: _currentTab == 1,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                0,
+                64 + pad.top + 8,
+                0,
+                80 + pad.bottom + 24,
+              ),
+              child: SettingsScreen(
+                mqtt: _mqtt,
+              ),
             ),
           ),
         ],
@@ -395,44 +403,46 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final mqtt = MqttService.instance;
-    return Container(
-      height: 64 + top,
-      padding: EdgeInsets.only(top: top, left: 16, right: 16),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0A000000), width: 1),
+    return RepaintBoundary(
+      child: Container(
+        height: 64 + top,
+        padding: EdgeInsets.only(top: top, left: 16, right: 16),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(
+            bottom: BorderSide(color: Color(0x0A000000), width: 1),
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          const RepaintBoundary(child: FloraLogo(size: 28)),
-          const SizedBox(width: 10),
-          Text(
-            'FloraPulse',
-            style: AppText.jakarta(18, weight: FontWeight.w700, spacing: -0.2),
-          ),
-          const Spacer(),
-          ListenableBuilder(
-            listenable: mqtt,
-            builder: (context, _) {
-              final unread = mqtt.unreadCount;
-              return IconButton(
-                onPressed: onBell,
-                tooltip: 'Notifikasi',
-                icon: Badge(
-                  isLabelVisible: unread > 0,
-                  backgroundColor: _danger,
-                  label: Text(unread > 9 ? '9+' : '$unread'),
-                  child: Icon(
-                    unread > 0 ? Icons.notifications_active_outlined : Icons.notifications_none,
-                    color: AppColors.onSurface,
+        child: Row(
+          children: [
+            const RepaintBoundary(child: FloraLogo(size: 28)),
+            const SizedBox(width: 10),
+            Text(
+              'FloraPulse',
+              style: AppText.jakarta(18, weight: FontWeight.w700, spacing: -0.2),
+            ),
+            const Spacer(),
+            ListenableBuilder(
+              listenable: mqtt,
+              builder: (context, _) {
+                final unread = mqtt.unreadCount;
+                return IconButton(
+                  onPressed: onBell,
+                  tooltip: 'Notifikasi',
+                  icon: Badge(
+                    isLabelVisible: unread > 0,
+                    backgroundColor: _danger,
+                    label: Text(unread > 9 ? '9+' : '$unread'),
+                    child: Icon(
+                      unread > 0 ? Icons.notifications_active_outlined : Icons.notifications_none,
+                      color: AppColors.onSurface,
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
-        ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1104,7 +1114,7 @@ class _ManualWateringState extends State<_ManualWatering>
   bool _online = false;
   bool _configured = false;
   int _selectedTimerSec = 0;
-  int _remainingSec = 0;
+  final ValueNotifier<int> _remainingSec = ValueNotifier<int>(0);
   bool? _pending;
   Timer? _replyTimeout;
   Timer? _countdownTimer;
@@ -1127,19 +1137,19 @@ class _ManualWateringState extends State<_ManualWatering>
   void _stopCountdown() {
     _countdownTimer?.cancel();
     _countdownTimer = null;
-    _remainingSec = 0;
+    if (_remainingSec.value != 0) _remainingSec.value = 0;
   }
 
   void _startCountdown(int seconds) {
     _stopCountdown();
     if (seconds <= 0) return;
-    _remainingSec = seconds;
+    _remainingSec.value = seconds;
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
         t.cancel();
         return;
       }
-      if (_remainingSec <= 1) {
+      if (_remainingSec.value <= 1) {
         _stopCountdown();
         if (_on || _pending == true) {
           _send(false);
@@ -1153,11 +1163,9 @@ class _ManualWateringState extends State<_ManualWatering>
             'Timer selesai. Kran utama otomatis ditutup.',
             icon: Icons.timer_off_outlined,
           );
-        } else {
-          setState(() {});
         }
       } else {
-        setState(() => _remainingSec--);
+        _remainingSec.value--;
       }
     });
   }
@@ -1238,6 +1246,7 @@ class _ManualWateringState extends State<_ManualWatering>
     widget.mqtt.removeListener(_onMqtt);
     _replyTimeout?.cancel();
     _stopCountdown();
+    _remainingSec.dispose();
     _glow.dispose();
     super.dispose();
   }
@@ -1339,24 +1348,16 @@ class _ManualWateringState extends State<_ManualWatering>
     final isCustom = !_presetDurations.contains(_selectedTimerSec);
 
     final String status;
-    final String sub;
     if (!_configured) {
       status = 'Alat Belum Di-setup';
-      sub = 'Ketuk untuk membuka menu Pengaturan';
     } else if (!online) {
       status = 'Alat Offline';
-      sub = 'Pastikan kotak alat menyala atau atur di Pengaturan';
     } else if (waiting) {
       status = _pending! ? 'Membuka kran...' : 'Menutup kran...';
-      sub = 'Menunggu konfirmasi alat';
     } else if (on) {
       status = 'Kran Terbuka';
-      sub = _remainingSec > 0
-          ? 'Sisa waktu $_remainingSec detik • Ketuk tombol daya untuk menutup'
-          : 'Menyiram terus • Ketuk tombol daya untuk menutup';
     } else {
       status = 'Kran Tertutup';
-      sub = 'Ketuk tombol daya untuk menyiram semua tanaman';
     }
 
     return Container(
@@ -1423,10 +1424,29 @@ class _ManualWateringState extends State<_ManualWatering>
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            sub,
-            textAlign: TextAlign.center,
-            style: AppText.inter(12, height: 18),
+          ValueListenableBuilder<int>(
+            valueListenable: _remainingSec,
+            builder: (context, remaining, _) {
+              final String subText;
+              if (!_configured) {
+                subText = 'Ketuk untuk membuka menu Pengaturan';
+              } else if (!online) {
+                subText = 'Pastikan kotak alat menyala atau atur di Pengaturan';
+              } else if (waiting) {
+                subText = 'Menunggu konfirmasi alat';
+              } else if (on) {
+                subText = remaining > 0
+                    ? 'Sisa waktu $remaining detik • Ketuk tombol daya untuk menutup'
+                    : 'Menyiram terus • Ketuk tombol daya untuk menutup';
+              } else {
+                subText = 'Ketuk tombol daya untuk menyiram semua tanaman';
+              }
+              return Text(
+                subText,
+                textAlign: TextAlign.center,
+                style: AppText.inter(12, height: 18),
+              );
+            },
           ),
           const SizedBox(height: 16),
           const Divider(height: 1),
@@ -1601,25 +1621,24 @@ class _PowerButton extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            // Cincin denyut via Transform.scale + Opacity tanpa animasi blur BoxShadow (ringan di GPU).
+            // Cincin denyut via Transform.scale + alpha warna langsung (menghindari offscreen saveLayer Opacity).
             if (on)
               AnimatedBuilder(
                 animation: glow,
-                builder: (context, ring) {
+                builder: (context, _) {
                   final scale = 0.84 + 0.16 * glow.value;
                   final opacity = 0.55 - 0.25 * glow.value;
                   return Transform.scale(
                     scale: scale,
-                    child: Opacity(opacity: opacity, child: ring),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.accent.withValues(alpha: opacity),
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
                   );
                 },
-                child: const DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.accent,
-                  ),
-                  child: SizedBox.expand(),
-                ),
               ),
             Container(
               width: size,

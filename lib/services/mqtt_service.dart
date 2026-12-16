@@ -160,6 +160,8 @@ class MqttService extends ChangeNotifier {
 
   /// Waktu terakhir ESP32 yang terpasang benar-benar mengirim status lewat MQTT.
   DateTime? lastEspResponseAt;
+  DateTime? _lastPersistedEspAt;
+  static const Duration _espPersistThrottle = Duration(minutes: 5);
 
   bool isConnected = false;
   bool isConnecting = false;
@@ -273,7 +275,6 @@ class MqttService extends ChangeNotifier {
         }
       }
 
-      final hasSavedConfig = prefs.containsKey(_kConfigured);
       final savedConfigured = prefs.getBool(_kConfigured) ?? false;
       final savedDeviceId = prefs.getString(_kDeviceId) ?? '';
       final savedLastEspMs = prefs.getInt(_kLastEspResponse);
@@ -285,16 +286,7 @@ class MqttService extends ChangeNotifier {
       final timedOut = lastEspResponseAt != null &&
           DateTime.now().difference(lastEspResponseAt!) >= espInactivityTimeout;
 
-      if (!hasSavedConfig) {
-        // Instalasi baru langsung masuk Mode Demo agar pengunjung dapat langsung mencoba app.
-        isConfigured = true;
-        configuredDeviceId = demoDeviceId;
-        selectedId = demoDeviceId;
-        isDummyMode = true;
-        isConnected = true;
-        _devices[demoDeviceId] = _buildDemoDevice(demoDeviceId);
-        _seedDemoNotificationsIfEmpty();
-      } else if (savedConfigured && savedDeviceId.isNotEmpty && !timedOut) {
+      if (savedConfigured && savedDeviceId.isNotEmpty && !timedOut) {
         isConfigured = true;
         configuredDeviceId = savedDeviceId;
         selectedId = savedDeviceId;
@@ -331,6 +323,32 @@ class MqttService extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> _persistLastEspResponseThrottled(DateTime now) async {
+    if (_lastPersistedEspAt != null &&
+        now.difference(_lastPersistedEspAt!) < _espPersistThrottle) {
+      return;
+    }
+    _lastPersistedEspAt = now;
+    final prefs = await _getPrefs();
+    if (prefs == null) return;
+    await prefs.setInt(_kLastEspResponse, now.millisecondsSinceEpoch);
+  }
+
+  static bool _hasDeviceChanged(FloraDevice? prev, FloraDevice next) {
+    if (prev == null) return true;
+    return prev.name != next.name ||
+        prev.valves != next.valves ||
+        prev.battery != next.battery ||
+        prev.rssi != next.rssi ||
+        prev.pumpOn != next.pumpOn ||
+        prev.ownerId != next.ownerId ||
+        prev.batteryVolt != next.batteryVolt ||
+        prev.tankPercent != next.tankPercent ||
+        prev.tankLiters != next.tankLiters ||
+        prev.tankCapacity != next.tankCapacity ||
+        prev.flow != next.flow;
   }
 
   Future<void> _persistState() async {
@@ -768,7 +786,10 @@ class MqttService extends ChangeNotifier {
         final id = data['id'];
         if (data['online'] == false && id is String) {
           final gone = _devices.remove(id);
-          if (gone != null) _markOffline(gone, 'Alat mati mendadak atau putus dari internet.');
+          if (gone != null) {
+            _markOffline(gone, 'Alat mati mendadak atau putus dari internet.');
+            changed = true;
+          }
           continue;
         }
         final device = FloraDevice.fromJson(data);
@@ -786,15 +807,18 @@ class MqttService extends ChangeNotifier {
             '${device.name} (${device.id}) sedang terhubung ke perangkat lain. Putuskan dari perangkat tersebut atau tahan tombol BOOT 3 detik pada ESP32.',
           );
         }
-        if (device.pumpOn && !(prev?.pumpOn ?? false)) lastWateredAt = DateTime.now();
+        final now = DateTime.now();
+        if (device.pumpOn && !(prev?.pumpOn ?? false)) lastWateredAt = now;
         _devices[device.id] = device;
         if (device.id == configuredDeviceId) {
+          final wasDummy = isDummyMode;
           isDummyMode = false;
-          lastEspResponseAt = DateTime.now();
-          unawaited(_persistState());
+          lastEspResponseAt = now;
+          unawaited(_persistLastEspResponseThrottled(now));
+          if (wasDummy) changed = true;
         }
         if (device.id == selectedId) isPompaOn = device.pumpOn;
-        changed = true;
+        if (_hasDeviceChanged(prev, device)) changed = true;
       } catch (e) {
         debugPrint('Status alat tidak valid di ${m.topic}: $e');
       }

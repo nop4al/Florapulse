@@ -56,9 +56,13 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   Future<void> _boot() async {
     final minWait = Future<void>.delayed(_minDuration);
 
-    // 1. Gambar logo app
+    // 1. Gambar logo app (decode sesuai ukuran tampil 88dp agar hemat RAM & CPU).
     if (mounted) {
-      await precacheImage(const AssetImage(FloraLogo.asset), context);
+      final px = (88 * MediaQuery.devicePixelRatioOf(context)).ceil();
+      await precacheImage(
+        ResizeImage(const AssetImage(FloraLogo.asset), width: px),
+        context,
+      );
     }
     _next();
 
@@ -146,7 +150,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                   ),
                 ),
                 const Spacer(flex: 3),
-                _progress(),
+                RepaintBoundary(child: _progress()),
                 const SizedBox(height: 40),
               ],
             ),

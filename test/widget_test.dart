@@ -236,7 +236,7 @@ void main() {
     );
   });
 
-  test('Instalasi baru otomatis membuka Mode Demo dengan ID terpisah dari alat asli', () async {
+  test('Instalasi baru mulai dari setup kosong dan Mode Demo terpisah dari alat asli', () async {
     SharedPreferences.setMockInitialValues({});
     final mqtt = MqttService.instance;
     mqtt.resetSetup();
@@ -244,6 +244,11 @@ void main() {
 
     await mqtt.initStorage();
 
+    expect(mqtt.isConfigured, isFalse);
+    expect(mqtt.configuredDeviceId, isEmpty);
+
+    // Masuk ke Mode Demo memakai ID khusus FP-DEMO-01
+    mqtt.loadDummyDevice();
     expect(mqtt.isConfigured, isTrue);
     expect(mqtt.isDummyMode, isTrue);
     expect(mqtt.configuredDeviceId, MqttService.demoDeviceId);

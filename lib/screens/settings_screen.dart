@@ -361,27 +361,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 style: AppText.jakarta(14),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.science_outlined, size: 16, color: AppColors.primary),
-                    label: const Text('Isi ID Demo: ${MqttService.demoDeviceId}'),
-                    onPressed: () {
-                      _idController.text = MqttService.demoDeviceId;
-                    },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.memory_outlined, size: 16, color: AppColors.primary),
-                    label: const Text('Isi ID Alat: FP-Desa-01'),
-                    onPressed: () {
-                      _idController.text = 'FP-Desa-01';
-                    },
-                  ),
-                ],
-              ),
               const SizedBox(height: 24),
               PrimaryButton(
                 label: 'Sambungkan',
