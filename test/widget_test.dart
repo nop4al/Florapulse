@@ -103,6 +103,8 @@ void main() {
     expect(find.text('Advance Setting (IP MQTT)'), findsOneWidget);
 
     // Buka dialog Advance Setting dari Pengaturan
+    await tester.ensureVisible(find.text('Advance Setting (IP MQTT)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Advance Setting (IP MQTT)'));
     await tester.pumpAndSettle();
 
@@ -161,8 +163,10 @@ void main() {
     // Simulasikan state RAM kosong lalu muat ulang dari storage
     mqtt.isConfigured = false;
     mqtt.configuredDeviceId = '';
-    mqtt.mqttHost = 'broker.emqx.io';
+    mqtt.mqttHost = MqttService.host;
     mqtt.mqttPort = 1883;
+    mqtt.mqttUsername = MqttService.defaultUsername;
+    mqtt.mqttPassword = MqttService.defaultPassword;
     mqtt.levelDurations[1] = 15;
     mqtt.savedZones = null;
 
@@ -208,5 +212,47 @@ void main() {
     mqtt.setupDevice('FP-Desa-01');
     expect(mqtt.isConfigured, isTrue);
     expect(mqtt.configuredDeviceId, 'FP-Desa-01');
+  });
+
+  test('Default broker Avisha dan seluruh topik berawalan username MQTT', () {
+    final mqtt = MqttService.instance;
+    mqtt.updateMqttSettings(
+      host: MqttService.host,
+      port: MqttService.defaultPort,
+      username: MqttService.defaultUsername,
+      password: MqttService.defaultPassword,
+    );
+
+    expect(mqtt.mqttHost, 'broker.avisha.id');
+    expect(mqtt.mqttPort, 1883);
+    expect(mqtt.mqttUsername, 'FloraPulse001');
+    expect(mqtt.topic, 'FloraPulse001/florapulse/pompa/kontrol');
+    expect(mqtt.discoverTopic, 'FloraPulse001/florapulse/discover');
+    expect(mqtt.statusTopic, 'FloraPulse001/florapulse/device/+/status');
+    expect(mqtt.pairTopic('FP-Desa-01'), 'FloraPulse001/florapulse/device/FP-Desa-01/pair');
+    expect(
+      mqtt.valveControlTopic('FP-Desa-01', 2),
+      'FloraPulse001/florapulse/device/FP-Desa-01/valve/2/kontrol',
+    );
+  });
+
+  test('Instalasi baru otomatis membuka Mode Demo dengan ID terpisah dari alat asli', () async {
+    SharedPreferences.setMockInitialValues({});
+    final mqtt = MqttService.instance;
+    mqtt.resetSetup();
+    mqtt.clearNotifications();
+
+    await mqtt.initStorage();
+
+    expect(mqtt.isConfigured, isTrue);
+    expect(mqtt.isDummyMode, isTrue);
+    expect(mqtt.configuredDeviceId, MqttService.demoDeviceId);
+    expect(mqtt.configuredDeviceId, isNot('FP-Desa-01'));
+    expect(mqtt.notifications, isNotEmpty);
+
+    // Menyambung ke ID alat asli menonaktifkan mode dummy
+    mqtt.setupDevice('FP-Desa-01');
+    expect(mqtt.configuredDeviceId, 'FP-Desa-01');
+    expect(mqtt.isDummyMode, isFalse);
   });
 }

@@ -68,36 +68,6 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
-/// Kartu putih standar.
-class AppCard extends StatelessWidget {
-  const AppCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.radius = 12,
-    this.shadow = AppShadows.soft,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double radius;
-  final List<BoxShadow> shadow;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: shadow,
-      ),
-      child: child,
-    );
-  }
-}
-
 /// Pill status online / offline / sistem normal.
 class StatusPill extends StatelessWidget {
   const StatusPill({
@@ -214,91 +184,6 @@ class IconCircle extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       child: Icon(icon, size: iconSize, color: iconColor),
-    );
-  }
-}
-
-/// Lingkaran cahaya lembut dekoratif.
-/// Pakai gradien radial (murah), bukan filter blur (mahal di HP lemah).
-class GlowBlob extends StatelessWidget {
-  const GlowBlob({
-    super.key,
-    required this.size,
-    required this.color,
-    this.blur = 20,
-  });
-
-  final double size;
-  final Color color;
-
-  /// Seberapa lebar tepi memudar, mirip radius blur.
-  final double blur;
-
-  @override
-  Widget build(BuildContext context) {
-    final full = size + blur * 2;
-    final solid = (size / 2 - blur) / (full / 2);
-    return SizedBox(
-      width: size,
-      height: size,
-      child: OverflowBox(
-        maxWidth: full,
-        maxHeight: full,
-        child: Container(
-          width: full,
-          height: full,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [color, color, color.withValues(alpha: 0)],
-              stops: [0, solid.clamp(0.0, 0.9), 1],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Kotak tips hijau muda.
-class TipBox extends StatelessWidget {
-  const TipBox({
-    super.key,
-    required this.text,
-    this.icon = Icons.tips_and_updates_outlined,
-    this.color = AppColors.container,
-    this.padding = const EdgeInsets.all(16),
-    this.radius = 12,
-  });
-
-  final InlineSpan text;
-  final double radius;
-  final IconData icon;
-  final Color color;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(radius),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              text,
-              style: AppText.inter(12, height: 18, spacing: 0.12),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

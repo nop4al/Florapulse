@@ -20,7 +20,7 @@ FloraPulse menghubungkan aplikasi mobile Flutter dengan kontroler kebun ESP32 me
 
 ```text
 +-------------------+        MQTT (TCP 1883)        +-------------------------+
-|    App Flutter    | <---- broker.emqx.io ---->    |          ESP32          |
+|    App Flutter    | <---- broker.avisha.id --->   |          ESP32          |
 |  (Android / iOS)  |       (atau IP lokal)         | 4-Channel Relay + NVS   |
 +-------------------+                               +-------------------------+
 ```
@@ -63,17 +63,17 @@ Aplikasi dikunci pada orientasi **portrait** dan dioptimalkan agar tetap stabil 
 
 ## Protokol Komunikasi MQTT
 
-Semua perintah kontrol menyertakan `owner` (`appClientId`) untuk diverifikasi oleh ESP32 sebelum mengeksekusi relay.
+Semua perintah kontrol menggunakan awalan akun broker (`FloraPulse001/#`) dan menyertakan `owner` (`appClientId`) untuk diverifikasi oleh ESP32 sebelum mengeksekusi relay.
 
 | Topik | Arah | Fungsi | Format Payload |
 |---|---|---|---|
-| `florapulse/discover` | App ke ESP32 | Pencarian alat aktif | `{"from":"app"}` |
-| `florapulse/device/<ID>/pair` | App ke ESP32 | Klaim, lepas, atau heartbeat pemilik | `{"action":"pair"\|"unpair"\|"ping","owner":"<appClientId>"}` |
-| `florapulse/pompa/kontrol` | App ke ESP32 | Kontrol pompa dan semua kran | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
-| `florapulse/device/<ID>/valve/<1..3>/kontrol` | App ke ESP32 | Kontrol kran per baris | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
-| `florapulse/device/<ID>/status` | ESP32 ke App | Telemetri tiap 10 detik dan LWT offline | JSON Status |
+| `FloraPulse001/florapulse/discover` | App ke ESP32 | Pencarian alat aktif | `{"from":"app"}` |
+| `FloraPulse001/florapulse/device/<ID>/pair` | App ke ESP32 | Klaim, lepas, atau heartbeat pemilik | `{"action":"pair"\|"unpair"\|"ping","owner":"<appClientId>"}` |
+| `FloraPulse001/florapulse/pompa/kontrol` | App ke ESP32 | Kontrol pompa dan semua kran | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
+| `FloraPulse001/florapulse/device/<ID>/valve/<1..3>/kontrol` | App ke ESP32 | Kontrol kran per baris | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
+| `FloraPulse001/florapulse/device/<ID>/status` | ESP32 ke App | Telemetri tiap 10 detik dan LWT offline | JSON Status |
 
-### Contoh Payload Status (`florapulse/device/<ID>/status`)
+### Contoh Payload Status (`FloraPulse001/florapulse/device/<ID>/status`)
 
 ```json
 {
@@ -139,9 +139,7 @@ florapulse/
 │   │   └── notifications_screen.dart # Riwayat log aktivitas sistem
 │   ├── services/
 │   │   ├── mqtt_service.dart       # Koneksi MQTT, pairing 1 perangkat, heartbeat, persistensi
-│   │   ├── mqtt_client_factory.dart
-│   │   ├── mqtt_client_factory_io.dart
-│   │   └── mqtt_client_factory_web.dart
+│   │   └── mqtt_client_factory.dart # Inisialisasi klien MQTT TCP
 │   ├── theme/
 │   │   └── app_theme.dart          # Palet warna, bayangan, dan tipografi
 │   └── widgets/

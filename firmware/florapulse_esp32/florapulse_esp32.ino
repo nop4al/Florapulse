@@ -1,3 +1,4 @@
+#define MQTT_MAX_PACKET_SIZE 1024
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Preferences.h>
@@ -9,11 +10,12 @@ const char* WIFI_SSID     = "NAMA_WIFI";
 const char* WIFI_PASSWORD = "PASSWORD_WIFI";
 
 // Pengaturan MQTT Broker (harus sama dengan Advance Setting di aplikasi)
-const char* MQTT_HOST     = "broker.emqx.io";
+const char* MQTT_HOST     = "broker.avisha.id";
 const int   MQTT_PORT     = 1883;
-x
+const char* MQTT_USER     = "FloraPulse001";
+const char* MQTT_PASS     = "EFlQ0FQg85kmAG";
 // Identitas alat (samakan DEVICE_ID saat setup di tab Pengaturan aplikasi)
-const char* DEVICE_ID     = "FP-Desa-01";
+  const char* DEVICE_ID     = "FP-Desa-01";
 const char* DEVICE_NAME   = "Kotak Kebun Utama";
 
 // Konfigurasi pin relay 4-channel: {13, 27, 26, 25} (isi -1 jika belum dipasang)
@@ -27,9 +29,9 @@ const int   RESET_PAIR_PIN = 0;                  // Tombol BOOT ESP32 (tahan 3 d
 const bool  RELAY_ACTIVE_LOW = true;
 // ============================================================================
 
-// Topik MQTT (sesuai lib/services/mqtt_service.dart di aplikasi Flutter)
-const char* TOPIC_PUMP_CTRL = "florapulse/pompa/kontrol";
-const char* TOPIC_DISCOVER  = "florapulse/discover";
+// Topik MQTT (wajib diawali username broker agar cocok dengan mqtt_service.dart)
+String      topicPumpCtrl;
+String      topicDiscover;
 String      topicStatus;
 String      topicValvePrefix;
 String      topicPair;
@@ -179,13 +181,13 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   String t = String(topic);
 
   // 1. Ping discovery dari aplikasi
-  if (t == TOPIC_DISCOVER) {
+  if (t == topicDiscover) {
     Serial.println("[MQTT] Ping discovery diterima, mengirim status...");
     kirimStatus();
     return;
   }
 
-  // 2. Pairing & unpairing satu perangkat: florapulse/device/<ID>/pair
+  // 2. Pairing & unpairing satu perangkat: <user>/florapulse/device/<ID>/pair
   if (t == topicPair) {
     String action = extractJsonField(msg, "action");
     String owner  = extractJsonField(msg, "owner");
@@ -219,7 +221,7 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   }
 
   // 3. Kontrol pompa utama: wajib berasal dari pemilik sah
-  if (t == TOPIC_PUMP_CTRL) {
+  if (t == topicPumpCtrl) {
     String owner = extractJsonField(msg, "owner");
     String cmd   = extractJsonField(msg, "cmd");
     if (!isAuthorizedOwner(owner)) {
@@ -310,10 +312,31 @@ void tryReconnectMqtt() {
   String lwtPayload = "{\"id\":\"" + String(DEVICE_ID) + "\",\"online\":false}";
 
   Serial.print("[MQTT] Menghubungkan ke " + String(MQTT_HOST) + "... ");
-  if (mqtt.connect(clientId.c_str(), topicStatus.c_str(), 1, false, lwtPayload.c_str())) {
+  bool connected = false;
+  if (strlen(MQTT_USER) > 0) {
+    connected = mqtt.connect(
+      clientId.c_str(),
+      MQTT_USER,
+      MQTT_PASS,
+      topicStatus.c_str(),
+      1,
+      false,
+      lwtPayload.c_str()
+    );
+  } else {
+    connected = mqtt.connect(
+      clientId.c_str(),
+      topicStatus.c_str(),
+      1,
+      false,
+      lwtPayload.c_str()
+    );
+  }
+
+  if (connected) {
     Serial.println("Terhubung!");
-    mqtt.subscribe(TOPIC_PUMP_CTRL, 1);
-    mqtt.subscribe(TOPIC_DISCOVER, 1);
+    mqtt.subscribe(topicPumpCtrl.c_str(), 1);
+    mqtt.subscribe(topicDiscover.c_str(), 1);
     mqtt.subscribe(topicPair.c_str(), 1);
     for (int i = 1; i <= NUM_VALVES; i++) {
       String vt = topicValvePrefix + String(i) + "/kontrol";
@@ -362,16 +385,21 @@ void setup() {
     Serial.println("[PAIR] Belum terhubung ke perangkat manapun.");
   }
 
-  topicStatus      = "florapulse/device/" + String(DEVICE_ID) + "/status";
-  topicValvePrefix = "florapulse/device/" + String(DEVICE_ID) + "/valve/";
-  topicPair        = "florapulse/device/" + String(DEVICE_ID) + "/pair";
+  String basePrefix = strlen(MQTT_USER) > 0
+      ? (String(MQTT_USER) + "/florapulse")
+      : String("florapulse");
+  topicPumpCtrl    = basePrefix + "/pompa/kontrol";
+  topicDiscover    = basePrefix + "/discover";
+  topicStatus      = basePrefix + "/device/" + String(DEVICE_ID) + "/status";
+  topicValvePrefix = basePrefix + "/device/" + String(DEVICE_ID) + "/valve/";
+  topicPair        = basePrefix + "/device/" + String(DEVICE_ID) + "/pair";
 
   initHardware();
   connectWifiBlocking();
 
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
-  mqtt.setBufferSize(512);
+  mqtt.setBufferSize(1024);
 }
 
 void loop() {

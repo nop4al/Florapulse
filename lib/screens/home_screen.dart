@@ -83,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_mqtt.isConnected) _mqtt.connect();
+    if (!_mqtt.isBrokerConnected) _mqtt.connect();
     _alarmTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkAlarms());
   }
 
@@ -274,6 +274,36 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: 'Sambungkan Alat Sekarang',
                       leading: Icons.link_rounded,
                       onPressed: _goToSettings,
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(44),
+                          side: const BorderSide(color: AppColors.track),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () {
+                          _mqtt.loadDummyDevice();
+                          showSnack(
+                            context,
+                            'Mode Demo aktif! Semua tombol & jadwal bisa langsung dicoba.',
+                            icon: Icons.check_circle_outline,
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.play_circle_outline_rounded,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                        label: Text(
+                          'Coba Mode Demo (Tanpa Alat)',
+                          style: AppText.jakarta(13, weight: FontWeight.w600, color: AppColors.primary),
+                        ),
+                      ),
                     ),
                   ],
                 ),

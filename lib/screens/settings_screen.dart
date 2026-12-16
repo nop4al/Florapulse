@@ -47,11 +47,17 @@ class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
   late final TextEditingController _hostCtrl = TextEditingController(text: widget.mqtt.mqttHost);
   late final TextEditingController _portCtrl =
       TextEditingController(text: widget.mqtt.mqttPort.toString());
+  late final TextEditingController _userCtrl =
+      TextEditingController(text: widget.mqtt.mqttUsername);
+  late final TextEditingController _passCtrl =
+      TextEditingController(text: widget.mqtt.mqttPassword);
 
   @override
   void dispose() {
     _hostCtrl.dispose();
     _portCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
     super.dispose();
   }
 
@@ -77,7 +83,7 @@ class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Atur IP/Host dan Port Broker MQTT untuk komunikasi dengan kotak alat.',
+              'Atur Host, Port, dan akun Broker MQTT untuk komunikasi dengan kotak alat.',
               style: AppText.inter(12, color: AppColors.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
@@ -85,7 +91,7 @@ class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
               controller: _hostCtrl,
               decoration: const InputDecoration(
                 labelText: 'Host / IP Broker',
-                hintText: 'broker.emqx.io atau IP Lokal',
+                hintText: 'broker.avisha.id atau IP Lokal',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.dns_outlined, size: 20),
               ),
@@ -103,14 +109,38 @@ class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
               ),
               style: AppText.jakarta(13),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _userCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Username MQTT',
+                hintText: 'FloraPulse001',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.person_outline, size: 20),
+              ),
+              style: AppText.jakarta(13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password MQTT',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.lock_outline, size: 20),
+              ),
+              style: AppText.jakarta(13),
+            ),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () {
-            _hostCtrl.text = 'broker.emqx.io';
-            _portCtrl.text = '1883';
+            _hostCtrl.text = MqttService.host;
+            _portCtrl.text = '${MqttService.defaultPort}';
+            _userCtrl.text = MqttService.defaultUsername;
+            _passCtrl.text = MqttService.defaultPassword;
           },
           child: const Text('Reset Default'),
         ),
@@ -120,11 +150,13 @@ class _AdvanceSettingMqttDialogState extends State<_AdvanceSettingMqttDialog> {
         ),
         FilledButton(
           onPressed: () {
-            final port = int.tryParse(_portCtrl.text.trim()) ?? 1883;
-            final host = _hostCtrl.text.trim().isEmpty ? 'broker.emqx.io' : _hostCtrl.text.trim();
+            final port = int.tryParse(_portCtrl.text.trim()) ?? MqttService.defaultPort;
+            final host = _hostCtrl.text.trim().isEmpty ? MqttService.host : _hostCtrl.text.trim();
             widget.mqtt.updateMqttSettings(
               host: host,
               port: port,
+              username: _userCtrl.text,
+              password: _passCtrl.text,
             );
             Navigator.of(context).pop();
             if (widget.parentContext.mounted) {
@@ -222,7 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           color: Colors.transparent,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -332,10 +364,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   ActionChip(
                     avatar: const Icon(Icons.science_outlined, size: 16, color: AppColors.primary),
-                    label: const Text('Isi ID Demo: FP-Desa-01'),
+                    label: const Text('Isi ID Demo: ${MqttService.demoDeviceId}'),
+                    onPressed: () {
+                      _idController.text = MqttService.demoDeviceId;
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.memory_outlined, size: 16, color: AppColors.primary),
+                    label: const Text('Isi ID Alat: FP-Desa-01'),
                     onPressed: () {
                       _idController.text = 'FP-Desa-01';
                     },

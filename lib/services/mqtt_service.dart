@@ -11,7 +11,7 @@ import 'mqtt_client_factory.dart';
 
 /// Data kotak alat FloraPulse, diisi dari pesan status yang dikirim alat.
 ///
-/// Format pesan di topik `florapulse/device/<id>/status` (JSON):
+/// Format pesan di topik `FloraPulse001/florapulse/device/<id>/status` (JSON):
 /// `{"id":"FP-Desa-01","name":"Kotak Kebun Utama","online":true,
 ///   "valves":6,"battery":98,"rssi":-58,"pump":false,"owner":"FP-APP-1234"}`
 /// `battery` boleh `null` kalau alat tidak punya sensor baterai.
@@ -108,17 +108,6 @@ class FloraDevice {
   }
 }
 
-/// Satu baris log pesan MQTT (dikirim app atau diterima dari alat).
-class MqttLogEntry {
-  MqttLogEntry({required this.sent, required this.topic, required this.payload})
-      : time = DateTime.now();
-
-  final DateTime time;
-  final bool sent;
-  final String topic;
-  final String payload;
-}
-
 enum NotifKind { success, info, warning, danger }
 
 /// Notifikasi di dalam app. Dibuat dari kejadian asli: status alat,
@@ -136,15 +125,16 @@ class AppNotification {
 
 enum ScanState { idle, connecting, scanning, done, serverError }
 
-/// Koneksi MQTT ke broker publik EMQX: cari alat, kontrol pompa/kran.
+/// Koneksi MQTT ke broker: cari alat, kontrol pompa/kran.
 class MqttService extends ChangeNotifier {
   MqttService._();
   static final MqttService instance = MqttService._();
 
-  static const String host = 'broker.emqx.io';
-  static const String topic = 'florapulse/pompa/kontrol';
-  static const String discoverTopic = 'florapulse/discover';
-  static const String statusTopic = 'florapulse/device/+/status';
+  static const String host = 'broker.avisha.id';
+  static const int defaultPort = 1883;
+  static const String defaultUsername = 'FloraPulse001';
+  static const String defaultPassword = 'EFlQ0FQg85kmAG';
+  static const String demoDeviceId = 'FP-DEMO-01';
   static const Duration scanTimeout = Duration(seconds: 15);
 
   /// Alat dianggap hilang kalau tidak kirim status selama ini.
@@ -182,9 +172,23 @@ class MqttService extends ChangeNotifier {
   /// ID unik aplikasi ini untuk mengunci ESP32 agar hanya dikontrol 1 perangkat.
   String appClientId = _generateClientId();
 
-  /// Setting IP / Host MQTT (bisa diatur via Advance Setting)
+  /// Setting IP / Host, Port, dan Akun MQTT (bisa diatur via Advance Setting)
   String mqttHost = host;
-  int mqttPort = 1883;
+  int mqttPort = defaultPort;
+  String mqttUsername = defaultUsername;
+  String mqttPassword = defaultPassword;
+
+  String get topicPrefix => mqttUsername.trim().isNotEmpty
+      ? '${mqttUsername.trim()}/florapulse'
+      : 'florapulse';
+  String get topic => '$topicPrefix/pompa/kontrol';
+  String get discoverTopic => '$topicPrefix/discover';
+  String get statusTopic => '$topicPrefix/device/+/status';
+  String pairTopic(String deviceId) => '$topicPrefix/device/$deviceId/pair';
+  String valveControlTopic(String deviceId, int valveIndex) =>
+      '$topicPrefix/device/$deviceId/valve/$valveIndex/kontrol';
+
+  bool get isBrokerConnected => _isBrokerConnected;
 
   /// Durasi (detik) per level intensitas alarm (Level 1 sampai 3)
   final Map<int, int> levelDurations = {
@@ -216,6 +220,8 @@ class MqttService extends ChangeNotifier {
   static const _kDeviceId = 'fp_device_id';
   static const _kMqttHost = 'fp_mqtt_host';
   static const _kMqttPort = 'fp_mqtt_port';
+  static const _kMqttUsername = 'fp_mqtt_username';
+  static const _kMqttPassword = 'fp_mqtt_password';
   static const _kDurations = 'fp_level_durations';
   static const _kZones = 'fp_zones';
   static const _kManualTimer = 'fp_manual_timer_sec';
@@ -234,7 +240,9 @@ class MqttService extends ChangeNotifier {
       }
 
       mqttHost = prefs.getString(_kMqttHost) ?? host;
-      mqttPort = prefs.getInt(_kMqttPort) ?? 1883;
+      mqttPort = prefs.getInt(_kMqttPort) ?? defaultPort;
+      mqttUsername = prefs.getString(_kMqttUsername) ?? defaultUsername;
+      mqttPassword = prefs.getString(_kMqttPassword) ?? defaultPassword;
       manualTimerSeconds = prefs.getInt(_kManualTimer) ?? 0;
 
       final durRaw = prefs.getString(_kDurations);
@@ -265,6 +273,7 @@ class MqttService extends ChangeNotifier {
         }
       }
 
+      final hasSavedConfig = prefs.containsKey(_kConfigured);
       final savedConfigured = prefs.getBool(_kConfigured) ?? false;
       final savedDeviceId = prefs.getString(_kDeviceId) ?? '';
       final savedLastEspMs = prefs.getInt(_kLastEspResponse);
@@ -276,29 +285,23 @@ class MqttService extends ChangeNotifier {
       final timedOut = lastEspResponseAt != null &&
           DateTime.now().difference(lastEspResponseAt!) >= espInactivityTimeout;
 
-      if (savedConfigured && savedDeviceId.isNotEmpty && !timedOut) {
+      if (!hasSavedConfig) {
+        // Instalasi baru langsung masuk Mode Demo agar pengunjung dapat langsung mencoba app.
+        isConfigured = true;
+        configuredDeviceId = demoDeviceId;
+        selectedId = demoDeviceId;
+        isDummyMode = true;
+        isConnected = true;
+        _devices[demoDeviceId] = _buildDemoDevice(demoDeviceId);
+        _seedDemoNotificationsIfEmpty();
+      } else if (savedConfigured && savedDeviceId.isNotEmpty && !timedOut) {
         isConfigured = true;
         configuredDeviceId = savedDeviceId;
         selectedId = savedDeviceId;
-        isDummyMode = true;
+        isDummyMode = savedDeviceId == demoDeviceId;
         isConnected = true;
-        _devices[savedDeviceId] = FloraDevice(
-          id: savedDeviceId,
-          name: savedDeviceId == 'FP-Desa-01'
-              ? 'Kotak Kebun Utama'
-              : 'Kotak Kebun ($savedDeviceId)',
-          valves: 3,
-          battery: 98,
-          batteryVolt: 12.6,
-          tankPercent: 82,
-          tankLiters: 4.1,
-          tankCapacity: 5.0,
-          flow: 0.0,
-          rssi: -58,
-          pumpOn: false,
-          ownerId: appClientId,
-          lastSeen: DateTime.now(),
-        );
+        _devices[savedDeviceId] = _buildDemoDevice(savedDeviceId);
+        if (isDummyMode) _seedDemoNotificationsIfEmpty();
       } else if (savedConfigured && timedOut) {
         isConfigured = false;
         configuredDeviceId = '';
@@ -338,6 +341,8 @@ class MqttService extends ChangeNotifier {
     await prefs.setString(_kDeviceId, configuredDeviceId);
     await prefs.setString(_kMqttHost, mqttHost);
     await prefs.setInt(_kMqttPort, mqttPort);
+    await prefs.setString(_kMqttUsername, mqttUsername);
+    await prefs.setString(_kMqttPassword, mqttPassword);
     await prefs.setInt(_kManualTimer, manualTimerSeconds);
     if (lastEspResponseAt != null) {
       await prefs.setInt(_kLastEspResponse, lastEspResponseAt!.millisecondsSinceEpoch);
@@ -376,10 +381,10 @@ class MqttService extends ChangeNotifier {
   }
 
   void _startHeartbeatTimer() {
-    if (disableNetwork) return;
+    if (disableNetwork || isDummyMode) return;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(_heartbeatInterval, (_) {
-      if (checkEspInactivityTimeout()) return;
+      if (isDummyMode || checkEspInactivityTimeout()) return;
       if (isConfigured && configuredDeviceId.isNotEmpty && !isOwnedByOther) {
         _sendPairRequest(configuredDeviceId, 'ping');
       }
@@ -406,7 +411,7 @@ class MqttService extends ChangeNotifier {
   void _sendPairRequest(String deviceId, String action) {
     if (_isBrokerConnected && !disableNetwork && deviceId.isNotEmpty) {
       _publish(
-        'florapulse/device/$deviceId/pair',
+        pairTopic(deviceId),
         jsonEncode({'action': action, 'owner': appClientId}),
       );
     }
@@ -419,9 +424,16 @@ class MqttService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateMqttSettings({required String host, required int port}) {
-    mqttHost = host.trim().isEmpty ? 'broker.emqx.io' : host.trim();
-    mqttPort = port > 0 ? port : 1883;
+  void updateMqttSettings({
+    required String host,
+    required int port,
+    String? username,
+    String? password,
+  }) {
+    mqttHost = host.trim().isEmpty ? MqttService.host : host.trim();
+    mqttPort = port > 0 ? port : defaultPort;
+    if (username != null) mqttUsername = username.trim();
+    if (password != null) mqttPassword = password;
     unawaited(_persistState());
     if (!disableNetwork) {
       _client?.disconnect();
@@ -433,39 +445,36 @@ class MqttService extends ChangeNotifier {
 
   void setupDevice(String deviceId) {
     final id = deviceId.trim().isEmpty ? 'FP-Desa-01' : deviceId.trim();
+    final isDemo = id == demoDeviceId;
     isConfigured = true;
     configuredDeviceId = id;
     selectedId = id;
-    isDummyMode = true;
-    isConnected = true;
+    isDummyMode = isDemo;
+    isConnected = isDemo || _isBrokerConnected || disableNetwork;
 
-    final dev = FloraDevice(
-      id: id,
-      name: id == 'FP-Desa-01' ? 'Kotak Kebun Utama' : 'Kotak Kebun ($id)',
-      valves: 3,
-      battery: 98,
-      batteryVolt: 12.6,
-      tankPercent: 82,
-      tankLiters: 4.1,
-      tankCapacity: 5.0,
-      flow: 0.0,
-      rssi: -58,
-      pumpOn: false,
-      ownerId: appClientId,
-      lastSeen: DateTime.now(),
-    );
+    final dev = _buildDemoDevice(id);
     _devices[id] = dev;
     isPompaOn = false;
-    _sendPairRequest(id, 'pair');
+    if (!isDemo) {
+      if (!_isBrokerConnected && !disableNetwork) {
+        unawaited(connect());
+      }
+      _sendPairRequest(id, 'pair');
+      _startHeartbeatTimer();
+    }
     unawaited(_persistState());
-    _notify(NotifKind.success, 'Alat Berhasil Dihubungkan', 'Alat $id siap dikontrol.');
+    _notify(
+      NotifKind.success,
+      isDemo ? 'Mode Demo Aktif' : 'Alat Berhasil Dihubungkan',
+      isDemo ? 'Kotak Kebun Demo ($id) siap dicoba.' : 'Alat $id siap dikontrol.',
+    );
     notifyListeners();
   }
 
   void resetSetup() {
     final prevId = configuredDeviceId;
     final wasOwnedByOther = isOwnedByOther;
-    if (prevId.isNotEmpty && !wasOwnedByOther) {
+    if (prevId.isNotEmpty && !wasOwnedByOther && !isDummyMode) {
       _sendPairRequest(prevId, 'unpair');
     }
     if (prevId.isNotEmpty) {
@@ -568,15 +577,6 @@ class MqttService extends ChangeNotifier {
   /// Waktu terakhir alat melapor pompa menyala (dilihat app, bukan tebakan).
   DateTime? lastWateredAt;
 
-  /// Riwayat pesan terbaru (paling baru di depan).
-  final List<MqttLogEntry> log = [];
-  static const int _maxLog = 30;
-
-  void _addLog(bool sent, String topic, String payload) {
-    log.insert(0, MqttLogEntry(sent: sent, topic: topic, payload: payload));
-    if (log.length > _maxLog) log.removeLast();
-  }
-
   List<FloraDevice> get devices =>
       _devices.values.where((d) => d.isFresh).toList()..sort((a, b) => a.id.compareTo(b.id));
 
@@ -585,60 +585,52 @@ class MqttService extends ChangeNotifier {
     return id == null ? null : _devices[id];
   }
 
-  /// Muat data satu alat demo untuk langsung masuk ke Beranda / Dashboard.
-  void loadDummyDevice() {
-    setupDevice('FP-Desa-01');
-  }
-
-  /// Muat data dummy untuk alur penyiapan (Step 1, Step 2, Step 3).
-  /// Menyediakan 2 kotak alat simulasi:
-  /// - FP-Desa-01 (3 kran, baterai 98%, tangki 85%)
-  /// - FP-Desa-02 (2 kran, baterai 88%, tangki 60%)
-  void loadDummySetupDevices() {
-    stopScan();
-    isDummyMode = true;
-    isConnected = true;
-    scanState = ScanState.done;
-    _devices.clear();
-
-    final dev1 = FloraDevice(
-      id: 'FP-Desa-01',
-      name: 'Kotak Kebun Utama',
+  FloraDevice _buildDemoDevice(String deviceId) {
+    final isDemo = deviceId == demoDeviceId;
+    return FloraDevice(
+      id: deviceId,
+      name: isDemo
+          ? 'Kotak Kebun Demo'
+          : deviceId == 'FP-Desa-01'
+              ? 'Kotak Kebun Utama'
+              : 'Kotak Kebun ($deviceId)',
       valves: 3,
-      battery: 98,
+      battery: 94,
       batteryVolt: 12.6,
-      tankPercent: 85,
-      tankLiters: 4.25,
+      tankPercent: 82,
+      tankLiters: 4.1,
       tankCapacity: 5.0,
       flow: 0.0,
       rssi: -58,
       pumpOn: false,
+      ownerId: appClientId,
       lastSeen: DateTime.now(),
     );
+  }
 
-    final dev2 = FloraDevice(
-      id: 'FP-Desa-02',
-      name: 'Kotak Bedengan Barat',
-      valves: 2,
-      battery: 88,
-      batteryVolt: 12.2,
-      tankPercent: 60,
-      tankLiters: 3.0,
-      tankCapacity: 5.0,
-      flow: 0.0,
-      rssi: -68,
-      pumpOn: false,
-      lastSeen: DateTime.now(),
-    );
-
-    _devices[dev1.id] = dev1;
-    _devices[dev2.id] = dev2;
-    selectedId = dev1.id;
+  void _seedDemoNotificationsIfEmpty() {
+    if (notifications.isNotEmpty) return;
     _notify(
       NotifKind.info,
-      'Mode Simulasi Aktif',
-      '2 alat demo siap digunakan untuk alur penyiapan.',
+      'Mode Demo Aktif',
+      'Anda dapat langsung mencoba tombol siram, timer, dan jadwal baris.',
     );
+    _notify(
+      NotifKind.info,
+      'Jadwal pagi selesai',
+      'Baris 1 (Bedengan Depan) selesai disiram selama 15 detik.',
+    );
+    _notify(
+      NotifKind.success,
+      'Alat terhubung',
+      'Kotak Kebun Demo ($demoDeviceId) siap menerima perintah simulasi.',
+    );
+  }
+
+  /// Muat data satu alat demo untuk langsung masuk ke Beranda / Dashboard.
+  void loadDummyDevice() {
+    setupDevice(demoDeviceId);
+    _seedDemoNotificationsIfEmpty();
     notifyListeners();
   }
 
@@ -656,7 +648,7 @@ class MqttService extends ChangeNotifier {
       isConnected = true;
       return true;
     }
-    if (isConnected) return true;
+    if (_isBrokerConnected) return true;
     if (isConnecting) return false;
     isConnecting = true;
     notifyListeners();
@@ -688,13 +680,20 @@ class MqttService extends ChangeNotifier {
       ..keepAlivePeriod = 60
       ..onDisconnected = _onDisconnected;
     client.logging(on: false);
-    client.connectionMessage =
-        MqttConnectMessage().withClientIdentifier(clientId).startClean();
+    final connMsg = MqttConnectMessage().withClientIdentifier(clientId).startClean();
+    if (mqttUsername.isNotEmpty) {
+      connMsg.authenticateAs(mqttUsername, mqttPassword);
+    }
+    client.connectionMessage = connMsg;
     _client = client;
 
     try {
-      debugPrint('Menghubungkan ke MQTT Broker...');
-      await client.connect();
+      debugPrint('Menghubungkan ke MQTT Broker ($mqttHost:$mqttPort)...');
+      if (mqttUsername.isNotEmpty) {
+        await client.connect(mqttUsername, mqttPassword);
+      } else {
+        await client.connect();
+      }
     } catch (e) {
       debugPrint('Gagal terhubung: $e');
       client.disconnect();
@@ -710,9 +709,9 @@ class MqttService extends ChangeNotifier {
       client.subscribe(statusTopic, MqttQos.atLeastOnce);
       _pruneTimer?.cancel();
       _pruneTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pruneStale());
-      if (isConfigured && configuredDeviceId.isNotEmpty) {
+      if (isConfigured && configuredDeviceId.isNotEmpty && !isDummyMode) {
         _publish(
-          'florapulse/device/$configuredDeviceId/pair',
+          pairTopic(configuredDeviceId),
           jsonEncode({'action': 'pair', 'owner': appClientId}),
         );
       }
@@ -763,8 +762,6 @@ class MqttService extends ChangeNotifier {
       // Pesan retained bisa basi (alat sudah mati). Hanya percaya pesan live.
       if (msg.header?.retain ?? false) continue;
       final text = utf8.decode(msg.payload.message, allowMalformed: true);
-      _addLog(false, m.topic, text);
-      changed = true;
       try {
         final data = jsonDecode(text);
         if (data is! Map<String, dynamic>) continue;
@@ -792,6 +789,7 @@ class MqttService extends ChangeNotifier {
         if (device.pumpOn && !(prev?.pumpOn ?? false)) lastWateredAt = DateTime.now();
         _devices[device.id] = device;
         if (device.id == configuredDeviceId) {
+          isDummyMode = false;
           lastEspResponseAt = DateTime.now();
           unawaited(_persistState());
         }
@@ -853,18 +851,41 @@ class MqttService extends ChangeNotifier {
   void _publish(String t, String text) {
     final builder = MqttClientPayloadBuilder()..addString(text);
     _client?.publishMessage(t, MqttQos.atLeastOnce, builder.payload!);
-    _addLog(true, t, text);
   }
 
-  /// Kirim perintah ke satu jalur kran (`florapulse/device/<id>/valve/<n>/kontrol`).
+  /// Kirim perintah ke satu jalur kran (`FloraPulse001/florapulse/device/<id>/valve/<n>/kontrol`).
   bool kirimPerintahValve(int valveIndex, bool turnOn) {
     if (isOwnedByOther) return false;
     final id = configuredDeviceId.isNotEmpty ? configuredDeviceId : selectedId;
     final payload = jsonEncode({'cmd': turnOn ? '1' : '0', 'owner': appClientId});
-    if (id != null && id.isNotEmpty && _client != null && isConnected && !disableNetwork) {
-      _publish('florapulse/device/$id/valve/$valveIndex/kontrol', payload);
+    if (!isDummyMode &&
+        id != null &&
+        id.isNotEmpty &&
+        _client != null &&
+        isConnected &&
+        !disableNetwork) {
+      _publish(valveControlTopic(id, valveIndex), payload);
     }
     if (isDummyMode || disableNetwork || _client == null) {
+      final cur = selected;
+      if (isDummyMode && cur != null) {
+        _devices[cur.id] = FloraDevice(
+          id: cur.id,
+          name: cur.name,
+          valves: cur.valves,
+          lastSeen: DateTime.now(),
+          battery: cur.battery,
+          rssi: cur.rssi,
+          pumpOn: cur.pumpOn,
+          ownerId: cur.ownerId ?? appClientId,
+          batteryVolt: cur.batteryVolt,
+          tankPercent: cur.tankPercent,
+          tankLiters: cur.tankLiters,
+          tankCapacity: cur.tankCapacity,
+          flow: turnOn ? 1.8 : 0.0,
+        );
+        notifyListeners();
+      }
       debugPrint('[Simulasi] Kran $valveIndex ${turnOn ? 'NYALA' : 'MATI'}');
       return true;
     }
@@ -876,7 +897,7 @@ class MqttService extends ChangeNotifier {
     if (isOwnedByOther) return false;
     final payload = jsonEncode({'cmd': turnOn ? '1' : '0', 'owner': appClientId});
     if (isDummyMode || disableNetwork || _client == null) {
-      if (_client != null && isConnected && !disableNetwork) {
+      if (!isDummyMode && _client != null && isConnected && !disableNetwork) {
         _publish(topic, payload);
       }
       isPompaOn = turnOn;

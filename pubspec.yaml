@@ -113,10 +113,6 @@ flutter_launcher_icons:
   android: "ic_launcher"
   adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
-  ios: true
-  remove_alpha_ios: true
+  ios: false
   web:
-    generate: true
-    image_path: "assets/icon/app_icon.png"
-    background_color: "#F1FDEE"
-    theme_color: "#154212"
+    generate: false

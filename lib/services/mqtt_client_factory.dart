@@ -1,2 +1,6 @@
-export 'mqtt_client_factory_io.dart'
-    if (dart.library.js_interop) 'mqtt_client_factory_web.dart';
+import 'package:mqtt_client/mqtt_client.dart';
+import 'package:mqtt_client/mqtt_server_client.dart';
+
+/// Klien MQTT TCP ke host dan port yang dikonfigurasi.
+MqttClient buatMqttClient(String host, String clientId, [int port = 1883]) =>
+    MqttServerClient(host, clientId)..port = port;
