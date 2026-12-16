@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
+import {
+  AnimatePresence,
+  motion,
+  useInView,
+  useScroll,
+  useTransform,
+} from "framer-motion";
 import { AGRI_EASE, AGRI_SPRING } from "@/lib/motion";
 import {
   AlarmClock,
@@ -110,6 +116,7 @@ const DURATION_OPTIONS: { label: string; value: DurationOption }[] = [
 export function AppScreensShowcase() {
   const baseId = useId();
   const sectionRef = useRef<HTMLElement>(null);
+  const showcaseInView = useInView(sectionRef, { once: false, amount: 0.08 });
   const bodyScrollRef = useRef<HTMLDivElement>(null);
   const zonesAnchorRef = useRef<HTMLDivElement>(null);
   const snackTimerRef = useRef<number | null>(null);
@@ -118,7 +125,7 @@ export function AppScreensShowcase() {
     target: sectionRef,
     offset: ["start end", "end start"],
   });
-  const stageY = useTransform(scrollYProgress, [0, 1], [18, -14]);
+  const stageY = useTransform(scrollYProgress, [0, 1], [34, -26]);
 
   const [guideTab, setGuideTab] = useState<ShowcaseGuideTab>("beranda");
   const [view, setView] = useState<ReplicaView>("beranda");
@@ -412,13 +419,20 @@ export function AppScreensShowcase() {
     <section ref={sectionRef} id="tampilan" className="switcher-section">
       <div className="container studio-grid">
         <div className="studio-sidebar">
-          <div className="studio-head">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={
+              showcaseInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }
+            }
+            transition={{ duration: 0.55, ease: AGRI_EASE }}
+            className="studio-head"
+          >
             <h2>Coba wujud asli aplikasi FloraPulse.</h2>
             <p className="lead">
               Seluruh tombol di samping bisa langsung dipencet, persis seperti
               saat dipakai di HP.
             </p>
-          </div>
+          </motion.div>
 
           <div
             role="tablist"
@@ -436,8 +450,17 @@ export function AppScreensShowcase() {
                   aria-selected={selected}
                   aria-controls={`${baseId}-panel`}
                   tabIndex={selected ? 0 : -1}
+                  initial={{ opacity: 0, x: -24 }}
+                  animate={
+                    showcaseInView
+                      ? { opacity: 1, x: 0 }
+                      : { opacity: 0, x: -24 }
+                  }
                   whileHover={{ x: 4 }}
-                  transition={AGRI_SPRING}
+                  transition={{
+                    opacity: { duration: 0.45, delay: idx * 0.08, ease: AGRI_EASE },
+                    x: AGRI_SPRING,
+                  }}
                   onClick={() => handleGuideTabSelect(item.id)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   className="studio-tab"
@@ -471,11 +494,18 @@ export function AppScreensShowcase() {
             transition={{ duration: 0.45, ease: AGRI_EASE }}
             className="replica-stage-glow"
           />
-          <div
+          <motion.div
             id={`${baseId}-panel`}
             role="tabpanel"
             aria-labelledby={`${baseId}-tab-${guideTab}`}
             onPointerDown={() => setHasInteracted(true)}
+            initial={{ opacity: 0, y: 38, scale: 0.95 }}
+            animate={
+              showcaseInView
+                ? { opacity: 1, y: 0, scale: 1 }
+                : { opacity: 0, y: 38, scale: 0.95 }
+            }
+            transition={{ duration: 0.6, ease: AGRI_EASE }}
             className="replica-shell"
           >
             {/* App Top Header (_Header) */}
@@ -1174,7 +1204,7 @@ export function AppScreensShowcase() {
                 <span className="replica-nav-label">Pengaturan</span>
               </button>
             </div>
-          </div>
+          </motion.div>
           <p className="studio-hint">
             {!hasInteracted ? (
               <span aria-hidden="true" className="studio-hint__dot" />

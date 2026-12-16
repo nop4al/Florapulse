@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { motion, useInView, useScroll, useSpring } from "framer-motion";
+import { motion, useInView, useScroll, useSpring, useTransform } from "framer-motion";
 import {
   CalendarClock,
   ShieldCheck,
@@ -46,11 +46,11 @@ function GuideRowItem({ item }: { item: (typeof GUIDE_ROWS)[number] }) {
   return (
     <motion.li
       ref={rowRef}
-      initial={{ y: 18, opacity: 0.92 }}
+      initial={{ y: 28, opacity: 0 }}
       whileInView={{ y: 0, opacity: 1 }}
       animate={{ x: isActive ? 6 : 0 }}
       whileHover={{ x: 8 }}
-      viewport={{ once: true, amount: "some" }}
+      viewport={{ once: false, amount: 0.12 }}
       transition={AGRI_SPRING}
       className={isActive ? "guide-row guide-row--active" : "guide-row"}
     >
@@ -62,9 +62,17 @@ function GuideRowItem({ item }: { item: (typeof GUIDE_ROWS)[number] }) {
         >
           {item.num}
         </motion.span>
-        <span className="guide-icon" aria-hidden="true">
+        <motion.span
+          animate={{
+            scale: isActive ? 1.12 : 1,
+            rotate: isActive ? -6 : 0,
+          }}
+          transition={AGRI_SPRING}
+          className="guide-icon"
+          aria-hidden="true"
+        >
           <RowIcon size={15} />
-        </span>
+        </motion.span>
       </div>
       <div className="guide-row__body">
         <h3>{item.title}</h3>
@@ -91,6 +99,7 @@ export function EverydayGuide() {
     stiffness: 160,
     damping: 26,
   });
+  const dotTop = useTransform(stemScaleY, [0, 1], ["0%", "100%"]);
 
   return (
     <section id="alur" className="guide-section">
@@ -98,7 +107,10 @@ export function EverydayGuide() {
         <div className="guide-sticky">
           <div className="section-head-app">
             <motion.div
+              initial={{ scale: 0.7, rotate: 12, opacity: 0 }}
+              whileInView={{ scale: 1, rotate: 0, opacity: 1 }}
               whileHover={{ rotate: -10, scale: 1.08 }}
+              viewport={{ once: false, amount: 0.12 }}
               transition={AGRI_SPRING}
               className="section-icon-box"
               aria-hidden="true"
@@ -106,11 +118,24 @@ export function EverydayGuide() {
               <Sprout size={20} />
             </motion.div>
             <div className="section-head-copy">
-              <h2>Dibuat ringan untuk dipakai setiap hari.</h2>
-              <p className="lead">
+              <motion.h2
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: false, amount: 0.12 }}
+                transition={{ duration: 0.55, ease: AGRI_EASE }}
+              >
+                Dibuat ringan untuk dipakai setiap hari.
+              </motion.h2>
+              <motion.p
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: false, amount: 0.12 }}
+                transition={{ duration: 0.55, delay: 0.08, ease: AGRI_EASE }}
+                className="lead"
+              >
                 Seluruh menu dirancang sederhana supaya langsung paham sejak
                 pertama kali membuka aplikasi.
-              </p>
+              </motion.p>
             </div>
           </div>
         </div>
@@ -121,6 +146,7 @@ export function EverydayGuide() {
               style={{ scaleY: stemScaleY }}
               className="guide-rail__fill"
             />
+            <motion.span style={{ top: dotTop }} className="guide-rail__dot" />
           </div>
 
           <ul className="guide-list">

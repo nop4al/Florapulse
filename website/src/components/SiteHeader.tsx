@@ -60,7 +60,10 @@ export function SiteHeader() {
   }, [menuOpen]);
 
   return (
-    <header
+    <motion.header
+      initial={{ y: -18, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      transition={{ duration: 0.45, ease: AGRI_EASE }}
       className="site-header"
       data-scrolled={scrolled ? "true" : "false"}
     >
@@ -175,6 +178,6 @@ export function SiteHeader() {
           </motion.nav>
         )}
       </AnimatePresence>
-    </header>
+    </motion.header>
   );
 }

@@ -3,8 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   motion,
+  useInView,
   useMotionValue,
   useReducedMotion,
+  useScroll,
   useSpring,
   useTransform,
 } from "framer-motion";
@@ -51,6 +53,8 @@ const DEMO_PRESETS: Record<string, boolean>[] = [
 ];
 
 export function HeroStage() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const heroInView = useInView(sectionRef, { once: false, amount: 0.1 });
   const prefersReducedMotion = useReducedMotion();
   const [userTouched, setUserTouched] = useState(false);
   const demoPlaying = !prefersReducedMotion && !userTouched;
@@ -60,13 +64,19 @@ export function HeroStage() {
   );
   const presetIdxRef = useRef(0);
 
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ["start start", "end start"],
+  });
+  const diagramY = useTransform(scrollYProgress, [0, 1], [0, -28]);
+
   const rawTiltX = useMotionValue(0);
   const rawTiltY = useMotionValue(0);
-  const rotateY = useSpring(useTransform(rawTiltX, [-0.5, 0.5], [-2.5, 2.5]), {
+  const rotateY = useSpring(useTransform(rawTiltX, [-0.5, 0.5], [-5.5, 5.5]), {
     stiffness: 220,
     damping: 26,
   });
-  const rotateX = useSpring(useTransform(rawTiltY, [-0.5, 0.5], [2.5, -2.5]), {
+  const rotateX = useSpring(useTransform(rawTiltY, [-0.5, 0.5], [5.5, -5.5]), {
     stiffness: 220,
     damping: 26,
   });
@@ -105,17 +115,23 @@ export function HeroStage() {
     if (e.pointerType !== "mouse") return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    rawTiltX.set((e.clientX - rect.left) / rect.width - 0.5);
-    rawTiltY.set((e.clientY - rect.top) / rect.height - 0.5);
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    rawTiltX.set(px - 0.5);
+    rawTiltY.set(py - 0.5);
+    e.currentTarget.style.setProperty("--spot-x", `${(px * 100).toFixed(1)}%`);
+    e.currentTarget.style.setProperty("--spot-y", `${(py * 100).toFixed(1)}%`);
+    e.currentTarget.style.setProperty("--spot-opacity", "1");
   };
 
-  const handleDiagramPointerLeave = () => {
+  const handleDiagramPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
     rawTiltX.set(0);
     rawTiltY.set(0);
+    e.currentTarget.style.setProperty("--spot-opacity", "0");
   };
 
   return (
-    <section id="top" className="hero-section">
+    <section ref={sectionRef} id="top" className="hero-section">
       <span aria-hidden="true" className="hero-grid-bg" />
       <span aria-hidden="true" className="hero-bg-aura" />
       <svg
@@ -150,11 +166,15 @@ export function HeroStage() {
                       <span className="word-mask">
                         <motion.span
                           className="word-mask__inner"
-                          initial={{ y: 26, opacity: 0.92 }}
-                          animate={{ y: 0, opacity: 1 }}
+                          initial={{ y: "110%", opacity: 0 }}
+                          animate={
+                            heroInView
+                              ? { y: "0%", opacity: 1 }
+                              : { y: "110%", opacity: 0 }
+                          }
                           transition={{
-                            duration: 0.55,
-                            delay: idx * 0.055,
+                            duration: 0.58,
+                            delay: idx * 0.065,
                             ease: AGRI_EASE,
                           }}
                         >
@@ -170,7 +190,7 @@ export function HeroStage() {
                         <motion.path
                           d="M2 8 Q 48 2, 98 7"
                           initial={{ pathLength: 0 }}
-                          animate={{ pathLength: 1 }}
+                          animate={{ pathLength: heroInView ? 1 : 0 }}
                           transition={{
                             duration: 0.65,
                             delay: 0.45,
@@ -185,11 +205,15 @@ export function HeroStage() {
                       <span className="word-mask">
                         <motion.span
                           className="word-mask__inner"
-                          initial={{ y: 26, opacity: 0.92 }}
-                          animate={{ y: 0, opacity: 1 }}
+                          initial={{ y: "110%", opacity: 0 }}
+                          animate={
+                            heroInView
+                              ? { y: "0%", opacity: 1 }
+                              : { y: "110%", opacity: 0 }
+                          }
                           transition={{
-                            duration: 0.55,
-                            delay: idx * 0.055,
+                            duration: 0.58,
+                            delay: idx * 0.065,
                             ease: AGRI_EASE,
                           }}
                         >
@@ -204,9 +228,9 @@ export function HeroStage() {
           </h1>
 
           <motion.p
-            initial={{ y: 14, opacity: 0.92 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.5, delay: 0.18, ease: AGRI_EASE }}
+            initial={{ y: 20, opacity: 0 }}
+            animate={heroInView ? { y: 0, opacity: 1 } : { y: 20, opacity: 0 }}
+            transition={{ duration: 0.55, delay: 0.24, ease: AGRI_EASE }}
             className="lead"
           >
             Nyalakan air dari mana saja, atau atur jadwal siram otomatis setiap
@@ -214,9 +238,9 @@ export function HeroStage() {
           </motion.p>
 
           <motion.div
-            initial={{ y: 14, opacity: 0.94 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.5, delay: 0.24, ease: AGRI_EASE }}
+            initial={{ y: 20, opacity: 0 }}
+            animate={heroInView ? { y: 0, opacity: 1 } : { y: 20, opacity: 0 }}
+            transition={{ duration: 0.55, delay: 0.34, ease: AGRI_EASE }}
             className="hero-actions"
           >
             <MagneticWrap>
@@ -243,16 +267,23 @@ export function HeroStage() {
           </motion.div>
         </div>
 
-        <div className="hero-diagram-perspective">
+        <motion.div
+          style={prefersReducedMotion ? undefined : { y: diagramY }}
+          className="hero-diagram-perspective"
+        >
           <motion.div
             role="region"
             aria-label="Diagram alur penyiraman FloraPulse"
             onPointerMove={handleDiagramPointerMove}
             onPointerLeave={handleDiagramPointerLeave}
             style={{ rotateX, rotateY }}
-            initial={{ y: 18, opacity: 0.94 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.55, delay: 0.12, ease: AGRI_EASE }}
+            initial={{ y: 32, opacity: 0, scale: 0.96 }}
+            animate={
+              heroInView
+                ? { y: 0, opacity: 1, scale: 1 }
+                : { y: 32, opacity: 0, scale: 0.96 }
+            }
+            transition={{ duration: 0.62, delay: 0.14, ease: AGRI_EASE }}
             className="hero-diagram"
           >
             {anyActive ? (
@@ -293,11 +324,21 @@ export function HeroStage() {
                       />
                     </>
                   ) : null}
-                  <img
+                  <motion.img
                     src="/images/logo.png"
                     alt="Logo FloraPulse"
                     width={44}
                     height={44}
+                    animate={
+                      anyActive && !prefersReducedMotion
+                        ? { y: [0, -3, 0] }
+                        : { y: 0 }
+                    }
+                    transition={
+                      anyActive && !prefersReducedMotion
+                        ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" }
+                        : { duration: 0.25 }
+                    }
                     className="hero-logo-img"
                   />
                 </div>
@@ -345,7 +386,7 @@ export function HeroStage() {
                     <motion.path
                       d={row.pathD}
                       initial={{ pathLength: 0 }}
-                      animate={{ pathLength: 1 }}
+                      animate={{ pathLength: heroInView ? 1 : 0 }}
                       transition={{
                         duration: 0.65,
                         delay: 0.14 + idx * 0.08,
@@ -359,6 +400,14 @@ export function HeroStage() {
                         <circle r="4.5" className="manifold-bead">
                           <animateMotion
                             dur="1.4s"
+                            repeatCount="indefinite"
+                            path={row.pathD}
+                          />
+                        </circle>
+                        <circle r="3.5" className="manifold-bead">
+                          <animateMotion
+                            dur="1.4s"
+                            begin="0.7s"
                             repeatCount="indefinite"
                             path={row.pathD}
                           />
@@ -391,7 +440,7 @@ export function HeroStage() {
             </svg>
 
             <div className="hero-zone-grid">
-              {PLANT_ROWS.map((row) => {
+              {PLANT_ROWS.map((row, idx) => {
                 const isOn = Boolean(rowStates[row.id]);
                 return (
                   <motion.button
@@ -400,9 +449,19 @@ export function HeroStage() {
                     role="switch"
                     aria-checked={isOn}
                     onClick={() => toggleRow(row.id)}
+                    initial={{ opacity: 0, y: 18 }}
+                    animate={
+                      heroInView
+                        ? { opacity: 1, y: 0 }
+                        : { opacity: 0, y: 18 }
+                    }
                     whileHover={{ y: -4 }}
                     whileTap={{ scale: 0.97 }}
-                    transition={AGRI_TACTILE}
+                    transition={{
+                      opacity: { duration: 0.45, delay: 0.28 + idx * 0.08, ease: AGRI_EASE },
+                      y: { duration: 0.45, delay: 0.28 + idx * 0.08, ease: AGRI_EASE },
+                      scale: AGRI_TACTILE,
+                    }}
                     className={`hero-zone-card ${
                       isOn ? "hero-zone-card--on" : ""
                     }`}
@@ -466,7 +525,7 @@ export function HeroStage() {
               })}
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       </div>
     </section>
   );

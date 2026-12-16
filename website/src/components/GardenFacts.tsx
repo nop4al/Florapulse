@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useInView } from "framer-motion";
+import { animate, motion, useInView, useReducedMotion } from "framer-motion";
 import { ArrowRight, Leaf, Lock, ShieldCheck, Smartphone } from "lucide-react";
 import { AGRI_EASE, AGRI_SPRING } from "@/lib/motion";
 
@@ -57,7 +57,7 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
           d="M16 4v8M16 12C16 16 7 16 7 20v6M16 12v14M16 12c0 4 9 4 9 8v6"
           initial={{ pathLength: 0 }}
           whileInView={{ pathLength: 1 }}
-          viewport={{ once: true, amount: "some" }}
+          viewport={{ once: false, amount: "some" }}
           transition={{ duration: 0.7, delay, ease: AGRI_EASE }}
           className="fact-svg-path"
         />
@@ -82,7 +82,7 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
           rx="3"
           initial={{ pathLength: 0 }}
           whileInView={{ pathLength: 1 }}
-          viewport={{ once: true, amount: "some" }}
+          viewport={{ once: false, amount: "some" }}
           transition={{ duration: 0.6, delay, ease: AGRI_EASE }}
           className="fact-svg-path"
         />
@@ -90,7 +90,7 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
           d="M12.5 16l2.5 2.5 4.5-5"
           initial={{ pathLength: 0 }}
           whileInView={{ pathLength: 1 }}
-          viewport={{ once: true, amount: "some" }}
+          viewport={{ once: false, amount: "some" }}
           transition={{ duration: 0.45, delay: delay + 0.25, ease: AGRI_EASE }}
           className="fact-svg-path"
         />
@@ -112,7 +112,7 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
         r="10"
         initial={{ pathLength: 0 }}
         whileInView={{ pathLength: 1 }}
-        viewport={{ once: true, amount: "some" }}
+        viewport={{ once: false, amount: "some" }}
         transition={{ duration: 0.7, delay, ease: AGRI_EASE }}
         className="fact-svg-path"
       />
@@ -120,7 +120,7 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
         d="M16 11v6l4 2M13 4h6"
         initial={{ pathLength: 0 }}
         whileInView={{ pathLength: 1 }}
-        viewport={{ once: true, amount: "some" }}
+        viewport={{ once: false, amount: "some" }}
         transition={{ duration: 0.45, delay: delay + 0.22, ease: AGRI_EASE }}
         className="fact-svg-path"
       />
@@ -128,17 +128,42 @@ function FactMicroGlyph({ kind, delay }: { kind: FactGlyphKind; delay: number })
   );
 }
 
+const CHANNEL_PILLS = ["Bedengan", "Bibit", "Buah"];
+const TIMER_STAGES = ["Aktif", "Siaga", "Aman"];
+
 function BentoVisual({ kind }: { kind: FactGlyphKind }) {
+  const prefersReducedMotion = useReducedMotion();
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    const id = window.setInterval(() => {
+      setStep((prev) => prev + 1);
+    }, 1800);
+    return () => window.clearInterval(id);
+  }, [prefersReducedMotion]);
+
   if (kind === "manifold") {
+    const mode = prefersReducedMotion ? 3 : step % 4;
     return (
       <div className="bento-channels" aria-hidden="true">
-        <span className="bento-channel-pill bento-channel-pill--active">
-          Bedengan
-        </span>
-        <span className="bento-channel-pill bento-channel-pill--active">
-          Bibit
-        </span>
-        <span className="bento-channel-pill">Buah</span>
+        {CHANNEL_PILLS.map((label, idx) => {
+          const isLit = mode === 3 || mode === idx;
+          return (
+            <motion.span
+              key={label}
+              animate={isLit ? { scale: 1.04 } : { scale: 1 }}
+              transition={AGRI_SPRING}
+              className={
+                isLit
+                  ? "bento-channel-pill bento-channel-pill--active"
+                  : "bento-channel-pill"
+              }
+            >
+              {label}
+            </motion.span>
+          );
+        })}
       </div>
     );
   }
@@ -150,27 +175,61 @@ function BentoVisual({ kind }: { kind: FactGlyphKind }) {
           <Smartphone size={14} />
           <span>HP Pemilik</span>
         </span>
-        <span className="bento-link-line">
+        <motion.span
+          animate={
+            prefersReducedMotion
+              ? undefined
+              : { x: [0, 4, 0], opacity: [0.65, 1, 0.65] }
+          }
+          transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+          className="bento-link-line"
+        >
           <ArrowRight size={13} />
-        </span>
-        <span className="bento-node bento-node--locked">
+        </motion.span>
+        <motion.span
+          animate={
+            prefersReducedMotion ? undefined : { scale: [1, 1.03, 1] }
+          }
+          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+          className="bento-node bento-node--locked"
+        >
           <Lock size={13} />
           <span>Alat Kebun</span>
-        </span>
+        </motion.span>
       </div>
     );
   }
 
+  const activeStage = prefersReducedMotion ? 2 : step % TIMER_STAGES.length;
   return (
     <div className="bento-timeline" aria-hidden="true">
-      <span className="bento-stage">Aktif</span>
-      <span className="bento-stage-dash" />
-      <span className="bento-stage">Siaga</span>
-      <span className="bento-stage-dash" />
-      <span className="bento-stage bento-stage--safe">
-        <ShieldCheck size={14} />
-        <span>Aman</span>
-      </span>
+      {TIMER_STAGES.map((stage, idx) => {
+        const isLit = idx <= activeStage;
+        const isCurrent = idx === activeStage;
+        return (
+          <div key={stage} className="inline-flex items-center gap-2">
+            <motion.span
+              animate={isCurrent ? { scale: 1.05 } : { scale: 1 }}
+              transition={AGRI_SPRING}
+              className={
+                isLit ? "bento-stage bento-stage--safe" : "bento-stage"
+              }
+            >
+              {idx === 2 ? <ShieldCheck size={14} /> : null}
+              <span>{stage}</span>
+            </motion.span>
+            {idx < TIMER_STAGES.length - 1 ? (
+              <span
+                className={
+                  idx < activeStage
+                    ? "bento-stage-dash bento-stage-dash--lit"
+                    : "bento-stage-dash"
+                }
+              />
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -182,37 +241,63 @@ function AnimatedCount({
   target: number;
   suffix: string;
 }) {
+  const prefersReducedMotion = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, amount: "some" });
-  const [value, setValue] = useState<number>(target);
-  const hasPlayedRef = useRef(false);
+  const inView = useInView(ref, { once: false, amount: "some" });
+  const [value, setValue] = useState<number>(0);
 
   useEffect(() => {
-    if (!inView || hasPlayedRef.current) return;
-    hasPlayedRef.current = true;
+    if (prefersReducedMotion || !inView) return;
     const controls = animate(0, target, {
-      duration: 0.75,
+      duration: 0.85,
       ease: AGRI_EASE,
       onUpdate: (latest) => setValue(Math.round(latest)),
     });
     return () => controls.stop();
-  }, [inView, target]);
+  }, [inView, target, prefersReducedMotion]);
+
+  const displayedValue = prefersReducedMotion ? target : value;
 
   return (
-    <span ref={ref} className="fact-figure">
-      {value}
+    <motion.span
+      ref={ref}
+      initial={prefersReducedMotion ? false : { scale: 0.82, opacity: 0.6 }}
+      whileInView={{ scale: 1, opacity: 1 }}
+      viewport={{ once: false, amount: "some" }}
+      transition={AGRI_SPRING}
+      className="fact-figure"
+    >
+      {displayedValue}
       {suffix}
-    </span>
+    </motion.span>
   );
 }
 
 export function GardenFacts() {
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty("--spot-x", `${px.toFixed(1)}%`);
+    e.currentTarget.style.setProperty("--spot-y", `${py.toFixed(1)}%`);
+    e.currentTarget.style.setProperty("--spot-opacity", "1");
+  };
+
+  const handleCardPointerLeave = (e: React.PointerEvent<HTMLElement>) => {
+    e.currentTarget.style.setProperty("--spot-opacity", "0");
+  };
+
   return (
     <section id="manfaat" className="facts-section">
       <div className="container">
         <div className="section-head-app">
           <motion.div
+            initial={{ scale: 0.7, rotate: -14, opacity: 0 }}
+            whileInView={{ scale: 1, rotate: 0, opacity: 1 }}
             whileHover={{ rotate: 10, scale: 1.08 }}
+            viewport={{ once: false, amount: 0.12 }}
             transition={AGRI_SPRING}
             className="section-icon-box"
             aria-hidden="true"
@@ -221,17 +306,23 @@ export function GardenFacts() {
           </motion.div>
           <div className="section-head-copy">
             <motion.h2
-              initial={{ y: 18, opacity: 0.9 }}
+              initial={{ y: 24, opacity: 0 }}
               whileInView={{ y: 0, opacity: 1 }}
-              viewport={{ once: true, amount: "some" }}
-              transition={{ duration: 0.5, ease: AGRI_EASE }}
+              viewport={{ once: false, amount: 0.12 }}
+              transition={{ duration: 0.55, ease: AGRI_EASE }}
             >
               Kenapa memakai FloraPulse?
             </motion.h2>
-            <p className="lead">
+            <motion.p
+              initial={{ y: 18, opacity: 0 }}
+              whileInView={{ y: 0, opacity: 1 }}
+              viewport={{ once: false, amount: 0.12 }}
+              transition={{ duration: 0.55, delay: 0.08, ease: AGRI_EASE }}
+              className="lead"
+            >
               Merawat tanaman jadi lebih ringan tanpa harus bolak-balik membuka
               kran.
-            </p>
+            </motion.p>
           </div>
         </div>
 
@@ -239,13 +330,15 @@ export function GardenFacts() {
           {FACTS.map((item, idx) => (
             <motion.article
               key={item.title}
-              initial={{ y: 22, opacity: 0.9 }}
-              whileInView={{ y: 0, opacity: 1 }}
-              whileHover={{ y: -4 }}
-              viewport={{ once: true, amount: "some" }}
+              initial={{ y: 36, opacity: 0, scale: 0.96 }}
+              whileInView={{ y: 0, opacity: 1, scale: 1 }}
+              whileHover={{ y: -6, scale: 1.01 }}
+              onPointerMove={handleCardPointerMove}
+              onPointerLeave={handleCardPointerLeave}
+              viewport={{ once: false, amount: 0.12 }}
               transition={{
-                duration: 0.55,
-                delay: idx * 0.09,
+                duration: 0.58,
+                delay: idx * 0.1,
                 ease: AGRI_EASE,
               }}
               className={
@@ -258,7 +351,7 @@ export function GardenFacts() {
                 aria-hidden="true"
                 initial={{ scaleX: 0.25 }}
                 whileInView={{ scaleX: 1 }}
-                viewport={{ once: true, amount: "some" }}
+                viewport={{ once: false, amount: "some" }}
                 transition={{
                   duration: 0.55,
                   delay: idx * 0.1,

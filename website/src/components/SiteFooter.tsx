@@ -1,9 +1,19 @@
+"use client";
+
+import { motion } from "framer-motion";
 import { ArrowUp } from "lucide-react";
+import { AGRI_EASE, AGRI_TACTILE } from "@/lib/motion";
 
 export function SiteFooter() {
   return (
     <footer className="site-footer">
-      <div className="container site-footer__inner">
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: false, amount: "some" }}
+        transition={{ duration: 0.5, ease: AGRI_EASE }}
+        className="container site-footer__inner"
+      >
         <div className="brand-link">
           <img
             src="/images/logo.png"
@@ -29,12 +39,18 @@ export function SiteFooter() {
           <a href="#unduh" className="nav-link">
             Unduh APK
           </a>
-          <a href="#top" className="footer-top-link">
+          <motion.a
+            href="#top"
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.97 }}
+            transition={AGRI_TACTILE}
+            className="footer-top-link"
+          >
             <ArrowUp size={15} aria-hidden="true" />
             <span>Ke atas</span>
-          </a>
+          </motion.a>
         </nav>
-      </div>
+      </motion.div>
     </footer>
   );
 }

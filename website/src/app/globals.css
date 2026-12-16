@@ -135,6 +135,34 @@ button:disabled, select:disabled, input:disabled, [aria-disabled="true"] { curso
   }
 }
 
+@keyframes auraFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-16px, 14px, 0) scale(1.06);
+  }
+}
+
+@keyframes contourDrift {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -120;
+  }
+}
+
+@keyframes linkFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.keep-motion), *:not(.keep-motion)::before, *:not(.keep-motion)::after {
     animation-duration: 0.01ms !important;
@@ -153,7 +181,11 @@ button:disabled, select:disabled, input:disabled, [aria-disabled="true"] { curso
   .replica-zone-stream__bar,
   .replica-live-dot--on,
   .replica-wave-svg,
-  .studio-hint__dot {
+  .studio-hint__dot,
+  .hero-bg-aura,
+  .topo-aura,
+  .hero-backdrop-path,
+  .bento-stage-dash--lit {
     animation: none !important;
   }
 
@@ -342,6 +374,7 @@ button:disabled, select:disabled, input:disabled, [aria-disabled="true"] { curso
 
 /* PrimaryButton & Secondary Pill */
 .btn {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -355,10 +388,18 @@ button:disabled, select:disabled, input:disabled, [aria-disabled="true"] { curso
   font-family: var(--font-display);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
   transition: background-color var(--dur-short) var(--ease-out),
     border-color var(--dur-short) var(--ease-out);
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .btn:hover {
@@ -436,6 +477,7 @@ button:not(:disabled):active {
   border-radius: 50%;
   background: var(--glow-hero-bg);
   pointer-events: none;
+  animation: auraFloat 9s ease-in-out infinite;
 }
 
 .hero-backdrop-svg {
@@ -450,6 +492,8 @@ button:not(:disabled):active {
   fill: none;
   stroke: var(--color-hero-contour);
   stroke-width: 1.5;
+  stroke-dasharray: 10 14;
+  animation: contourDrift 26s linear infinite;
 }
 
 .hero-grid {
@@ -503,6 +547,7 @@ button:not(:disabled):active {
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-sm);
   padding-top: var(--space-xs);
 }
@@ -512,6 +557,9 @@ button:not(:disabled):active {
 }
 
 .hero-diagram {
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-opacity: 0;
   position: relative;
   overflow: clip;
   border-radius: var(--radius-sheet);
@@ -522,6 +570,21 @@ button:not(:disabled):active {
   flex-direction: column;
   gap: var(--space-sm);
   transform-style: preserve-3d;
+}
+
+.hero-diagram::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    260px circle at var(--spot-x) var(--spot-y),
+    rgba(189, 236, 183, 0.24),
+    rgba(189, 236, 183, 0) 62%
+  );
+  opacity: var(--spot-opacity);
+  transition: opacity var(--dur-short) var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .hero-diagram__divider {
@@ -880,7 +943,11 @@ button:not(:disabled):active {
 }
 
 .fact-column {
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-opacity: 0;
   position: relative;
+  overflow: hidden;
   padding: var(--space-lg);
   border-radius: var(--radius-sheet);
   border: var(--rule-hair) solid var(--color-border);
@@ -889,12 +956,34 @@ button:not(:disabled):active {
   flex-direction: column;
   gap: var(--space-md);
   transition: border-color var(--dur-short) var(--ease-out),
-    background-color var(--dur-short) var(--ease-out);
+    background-color var(--dur-short) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out);
+}
+
+.fact-column::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    240px circle at var(--spot-x) var(--spot-y),
+    rgba(189, 236, 183, 0.24),
+    rgba(189, 236, 183, 0) 64%
+  );
+  opacity: var(--spot-opacity);
+  transition: opacity var(--dur-short) var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fact-column > * {
+  position: relative;
+  z-index: 1;
 }
 
 .fact-column:hover {
   border-color: var(--color-border-strong);
   background: var(--color-paper);
+  box-shadow: var(--shadow-card);
 }
 
 .fact-bento-main {
@@ -935,6 +1024,11 @@ button:not(:disabled):active {
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-ink-2);
+  transition: background-color var(--dur-short) var(--ease-out),
+    border-color var(--dur-short) var(--ease-out),
+    color var(--dur-short) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out),
+    transform var(--dur-short) var(--ease-out);
 }
 
 .bento-channel-pill--active,
@@ -943,6 +1037,7 @@ button:not(:disabled):active {
   background: var(--color-container);
   border-color: var(--color-border-strong);
   color: var(--color-primary);
+  box-shadow: 0 2px 8px rgba(21, 66, 18, 0.1);
 }
 
 .bento-link-line {
@@ -952,10 +1047,23 @@ button:not(:disabled):active {
 }
 
 .bento-stage-dash {
-  width: 18px;
+  width: 22px;
   height: 2px;
   border-radius: 2px;
   background: var(--color-border-strong);
+  transition: background-color var(--dur-short) var(--ease-out);
+}
+
+.bento-stage-dash--lit {
+  background: linear-gradient(
+    90deg,
+    var(--color-border-strong),
+    var(--color-primary-soft),
+    var(--color-accent),
+    var(--color-primary-soft)
+  );
+  background-size: 200% 100%;
+  animation: linkFlow 1.6s linear infinite;
 }
 
 .fact-bar {
@@ -2018,6 +2126,18 @@ button:not(:disabled):active {
   border-radius: 2px;
 }
 
+.guide-rail__dot {
+  position: absolute;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--color-primary);
+  box-shadow: 0 0 0 4px var(--color-container);
+  pointer-events: none;
+}
+
 .guide-list {
   list-style: none;
   margin: 0;
@@ -2154,12 +2274,30 @@ button:not(:disabled):active {
 
 .ripple-layer {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  width: 440px;
+  height: 440px;
+  transform: translate(-50%, -50%);
   pointer-events: none;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  padding-right: var(--gutter);
+  justify-content: center;
+  z-index: 0;
+}
+
+.band-forest__cta-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 280px;
+}
+
+.band-forest__cta-stage .hero-actions {
+  position: relative;
+  z-index: 1;
 }
 
 .topo-aura {
@@ -2169,6 +2307,7 @@ button:not(:disabled):active {
   border-radius: 50%;
   background: var(--glow-mint);
   pointer-events: none;
+  animation: auraFloat 11s ease-in-out infinite;
   transition: transform var(--dur-long) var(--ease-out),
     opacity var(--dur-long) var(--ease-out);
 }
@@ -2247,6 +2386,27 @@ button:not(:disabled):active {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
+}
+
+.band-forest__inner .hero-copy {
+  max-width: 540px;
+  flex: 1 1 auto;
+}
+
+.band-forest__inner .hero-actions {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-sm);
+  padding-top: 0;
+  width: 100%;
+  max-width: 280px;
+}
+
+.band-forest__inner .hero-actions .magnetic-wrap,
+.band-forest__inner .hero-actions .btn {
+  width: 100%;
 }
 
 .band-forest__card h2 {
@@ -2466,10 +2626,26 @@ button:not(:disabled):active {
     z-index: var(--z-sticky);
   }
 
+  .band-forest__card {
+    padding: var(--space-2xl) var(--gutter);
+  }
+
   .band-forest__inner {
     flex-direction: row;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
+    gap: var(--space-2xl);
+  }
+
+  .band-forest__cta-stage {
+    flex-shrink: 0;
+    width: 264px;
+    max-width: 264px;
+  }
+
+  .band-forest__inner .hero-actions {
+    width: 100%;
+    max-width: 264px;
   }
 
   .site-footer__inner {
