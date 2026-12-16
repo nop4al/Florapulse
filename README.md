@@ -1,185 +1,240 @@
-<p align="center">
-  <img src="assets/images/logo.png" alt="Logo FloraPulse" width="96">
+<div align="center">
+
+<img src="assets/images/logo.png" alt="FloraPulse Logo" width="88" />
+
+<h1>FloraPulse</h1>
+
+<p><strong>Sistem Irigasi Pintar Berbasis IoT, Aplikasi Mobile Flutter, dan Showcase Web</strong></p>
+
+<p>
+  <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-3.x-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" /></a>
+  <a href="https://www.espressif.com/en/products/socs/esp32"><img src="https://img.shields.io/badge/ESP32-Arduino_Core-E7352C?style=flat-square&logo=espressif&logoColor=white" alt="ESP32" /></a>
+  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-16.5-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" /></a>
+  <a href="https://mqtt.org"><img src="https://img.shields.io/badge/Protocol-MQTT_1883-660066?style=flat-square&logo=mqtt&logoColor=white" alt="MQTT" /></a>
+  <a href="https://github.com/nop4al/Florapulse/releases/latest"><img src="https://img.shields.io/github/v/release/nop4al/Florapulse?style=flat-square&label=Release&color=2E6F28" alt="GitHub Release" /></a>
 </p>
 
-<h1 align="center">FloraPulse</h1>
-
-<p align="center">
-  <strong>Kontrol dan otomasi penyiraman kebun jarak jauh berbasis Flutter, ESP32, dan MQTT.</strong>
+<p>
+  <a href="#arsitektur-sistem">Arsitektur</a> |
+  <a href="#ekosistem-proyek">Ekosistem</a> |
+  <a href="#kapabilitas-utama">Fitur</a> |
+  <a href="#rekayasa-performa-mobile">Performa</a> |
+  <a href="#protokol-komunikasi-mqtt">Protokol MQTT</a> |
+  <a href="#firmware-esp32--pemetaan-pin">Hardware ESP32</a> |
+  <a href="#pengembangan-pengujian--deploy">Build &amp; Deploy</a>
 </p>
 
-<p align="center">
-  Dirancang untuk operasional lapangan pada ponsel Android spesifikasi rendah (RAM 1-2 GB) dengan penguncian satu perangkat, timer siram fleksibel, dan penyimpanan konfigurasi permanen.
-</p>
+</div>
 
 ---
 
-## Ringkasan Produk
+**FloraPulse** adalah platform otomasi penyiraman tanaman berbasis **Flutter** dan **ESP32** yang dirancang untuk kendali irigasi kebun secara jarak jauh melalui protokol **MQTT**. Proyek ini menggabungkan aplikasi Android yang responsif untuk penggunaan harian, firmware ESP32 dengan mekanisme penguncian kepemilikan (*single-owner pairing*), serta situs showcase interaktif untuk demonstrasi dan distribusi APK.
 
-FloraPulse menghubungkan aplikasi mobile Flutter dengan kontroler kebun ESP32 melalui broker MQTT. Aplikasi dan alat tidak perlu berada di jaringan WiFi lokal yang sama selama keduanya terhubung ke internet, atau dapat diarahkan ke broker MQTT lokal melalui pengaturan lanjutan.
+---
 
-```text
-+-------------------+        MQTT (TCP 1883)        +-------------------------+
-|    App Flutter    | <---- broker.avisha.id --->   |          ESP32          |
-|  (Android / iOS)  |       (atau IP lokal)         | 4-Channel Relay + NVS   |
-+-------------------+                               +-------------------------+
+## Arsitektur Sistem
+
+Seluruh komunikasi antara aplikasi mobile dan kontroler lapangan berjalan melalui broker `broker.avisha.id` pada port TCP `1883` dengan namespace topik khusus akun (`<username>/florapulse/...`), sementara situs web menampung demo interaktif serta distribusi rilis APK dari GitHub Releases.
+
+```mermaid
+flowchart LR
+    subgraph Mobile["Aplikasi Mobile (Flutter)"]
+        APP["FloraPulse App<br/>FP-APP-xxxxxxxx"]
+        DEMO["Mode Demo Lokal<br/>FP-DEMO-01"]
+    end
+
+    subgraph Broker["MQTT Broker"]
+        MQTT["broker.avisha.id:1883<br/>Prefix: FloraPulse001/florapulse/..."]
+    end
+
+    subgraph Field["Kontroler Lapangan (ESP32)"]
+        ESP["ESP32 + NVS Preferences<br/>Default ID: FP-Desa-01"]
+        RELAY["4-Channel Relay Active Low<br/>Pompa GPIO 25 + 3 Valve GPIO 13,27,26"]
+    end
+
+    subgraph Web["Website & Distribusi (Next.js)"]
+        WEB["Showcase Web (website/)<br/>Replika Interaktif + Info Alat"]
+        REL["GitHub Releases<br/>nop4al/Florapulse"]
+    end
+
+    APP <-->|"Publish & Subscribe QoS 1/0"| MQTT
+    MQTT <-->|"Kontrol & Status JSON"| ESP
+    ESP -->|"Sinyal Relay"| RELAY
+    DEMO -.->|"Simulasi Lokal Tanpa Broker"| APP
+    WEB -->|"Fetch Rilis & Unduh APK"| REL
 ```
+
+---
+
+## Ekosistem Proyek
+
+| Komponen | Direktori | Stack Utama | Peran |
+| :--- | :--- | :--- | :--- |
+| **Aplikasi Mobile** | `lib/`, `android/`, `assets/` | Flutter, Dart `^3.13.5`, `mqtt_client`, `shared_preferences` | Kendali pompa utama, manajemen 3 jalur valve, timer siram, mode demo lokal, dan manajemen koneksi MQTT |
+| **Firmware ESP32** | `firmware/florapulse_esp32/` | Arduino C++, `WiFi`, `PubSubClient`, `Preferences` (NVS) | Eksekusi relay pompa & valve, manajemen kepemilikan tunggal berbasis NVS, serta publikasi status real-time |
+| **Website Showcase** | `website/` | Next.js `16.5.1`, TypeScript, Tailwind CSS v4, Framer Motion | Halaman presentasi produk, replika UI interaktif aplikasi, panduan pemasangan, dan pengunduh APK otomatis dari GitHub Releases |
 
 ---
 
 ## Kapabilitas Utama
 
-### Kontrol Penyiraman
-- **Siram Semua Tanaman dengan Timer:** Saklar utama membuka pompa dan seluruh kran secara bersamaan. Mendukung pilihan durasi `Tanpa Batas`, `15 detik`, `30 detik`, `45 detik`, atau durasi kustom (`1-3600` detik) dengan hitung mundur langsung dan pemutusan otomatis saat waktu habis.
-- **Kontrol Multi-Baris (Baris 1, 2, 3):** Setiap jalur tanaman memiliki tombol On/Off mandiri, penggantian nama lokasi/tanaman, jadwal alarm harian (WIB), dan pilihan intensitas `Level 1` hingga `Level 3`.
-- **Durasi Level Kustom:** Waktu siram otomatis per level (default `15`, `30`, `45` detik) dapat diubah langsung dari tab Pengaturan.
+### Kontrol Penyiraman Terpusat & Per Jalur
+* **Siram Semua (Pompa Utama):** Menyalakan atau mematikan pompa air utama sekaligus memantau status operasi secara real-time.
+* **Kontrol 3 Jalur Tanaman (Valve 1-3):** Membuka dan menutup aliran air ke tiga zona/jalur tanaman secara terpisah sesuai kebutuhan.
+* **Timer Siram Fleksibel:** Pilihan durasi otomatis (`15 detik`, `30 detik`, `45 detik`, atau `Tanpa batas`) dengan hitung mundur langsung di layar.
 
-### Keamanan Perangkat & Ketahanan Koneksi
-- **Kunci Satu Perangkat (Single-Owner Pairing):** Setiap instalasi aplikasi membuat identitas unik (`FP-APP-xxxxxxxx`). ESP32 menyimpan pemilik sah secara permanen di memori NVS (`Preferences.h`) dan menolak perintah kontrol dari perangkat lain.
-- **Pelepasan Pemilik Instan:** Saat pemilik menekan **Putuskan / Ganti ID Alat**, aplikasi mengirim perintah `unpair` dan ESP32 langsung mengosongkan `owner` menjadi `null` sekaligus mematikan semua relay.
-- **Force Reset & Auto-Disconnect (3 Jam):** Jika tidak ada respon dari perangkat pemilik selama 3 jam (`OWNER_INACTIVITY_TIMEOUT_MS`), ESP32 otomatis menghapus pairing dan melakukan `ESP.restart()`. Di sisi aplikasi, jika ESP32 tidak merespons selama 3 jam (`espInactivityTimeout`), koneksi diputus otomatis agar perangkat dapat disambungkan ulang.
-- **Reset Fisik Hardware:** Pemilik atau teknisi dapat melakukan force reset kapan saja dengan menahan tombol `BOOT` (`GPIO 0`) pada ESP32 selama 3 detik atau mengirim `RESET_PAIR` melalui Serial Monitor.
+### Keamanan Single-Owner & Auto-Reset
+* **Kunci Pemilik Tunggal (`FP-APP-xxxxxxxx`):** ESP32 menyimpan ID aplikasi pemilik ke memori non-volatil (`Preferences` / NVS). Perintah dari ID aplikasi lain ditolak dengan respons `paired_to_other`.
+* **Auto-Reset Inaktivitas 3 Jam:** Kontroler otomatis melepaskan status pairing apabila tidak menerima aktivitas perintah maupun heartbeat dari pemilik selama 3 jam (`OWNER_INACTIVITY_TIMEOUT_MS`), sehingga alat dapat diklaim ulang tanpa macet kepemilikan.
+* **Reset Manual & Serial:** Tersedia tombol fisik `BOOT` (`GPIO 0`, tahan 3 detik) maupun perintah Serial Monitor `RESET_PAIR` untuk melepas pairing kapan saja.
 
-### Penyimpanan & Pengalaman Lapangan
-- **Persistensi Data Lokal:** ID alat, `appClientId`, host/port broker MQTT, durasi Level 1-3, timer siram utama, nama baris, dan seluruh jadwal alarm disimpan melalui `shared_preferences` sehingga tetap utuh saat aplikasi ditutup.
-- **Advance Setting MQTT:** Host/IP broker dan port dapat diubah kapan saja, termasuk sebelum alat dihubungkan.
-- **Riwayat Notifikasi:** Mencatat kejadian nyata dari sistem: status online/offline alat, kran dibuka/ditutup, peringatan baterai/tangki, serta peringatan jika alat sedang terkunci oleh perangkat lain.
+### Mode Demo Lokal vs. Alat Asli
+* **Mode Demo Tanpa Alat (`FP-DEMO-01`):** Pengguna atau penguji dapat menekan **Coba Mode Demo (Tanpa Alat)** langsung dari layar **Pengaturan** untuk menjalankan simulasi penuh (*Kotak Kebun Demo*) 100% secara lokal tanpa memerlukan broker MQTT maupun perangkat ESP32.
+* **Pemisahan ID Perangkat:** ID demo `FP-DEMO-01` terisolasi sepenuhnya dari ID perangkat keras lapangan (default firmware `FP-Desa-01` / *Kotak Kebun Utama*) agar data uji coba tidak bercampur dengan operasi kebun sebenarnya.
+* **Onboarding Bersih:** Instalasi baru dimulai dalam kondisi kosong tanpa perangkat terpasang hingga pengguna memasangkan alat fisik atau memilih Mode Demo.
 
 ---
 
 ## Rekayasa Performa Mobile
 
-Aplikasi dikunci pada orientasi **portrait** dan dioptimalkan agar tetap stabil di ponsel kelas bawah:
+Optimasi dilakukan baik pada mode **debug** maupun **release** untuk menjaga animasi tetap halus dan penggunaan memori tetap rendah di perangkat Android spesifikasi standar:
 
-| Area | Implementasi Aktual | Tujuan |
-|---|---|---|
-| Navigasi Tab | `IndexedStack` di `HomeScreen` | Perpindahan Beranda dan Pengaturan tanpa membangun ulang widget tree |
-| Isolasi Rebuild | `ListenableBuilder` terpisah untuk header status, tombol utama, dan daftar baris | Telemetri MQTT tiap 10 detik tidak memicu rebuild pada daftar jalur tanaman |
-| Isolasi Repaint | `RepaintBoundary` pada tombol daya, logo, dan tiap kartu baris | Mencegah repaint global saat satu komponen berubah |
-| Animasi GPU | Denyut tombol daya memakai `Transform.scale` dan `Opacity` | Menghindari rasterisasi ulang blur `BoxShadow` di setiap frame |
-| Memori & Aset | Batas `imageCache` 100 item / 30 MB (`main.dart`) dan font bundel lokal (`Plus Jakarta Sans`, `Inter`) | Menekan risiko OOM di perangkat RAM 1-2 GB dan bekerja tanpa unduhan font runtime |
+| Area | Optimasi yang Diterapkan | Lokasi Referensi |
+| :--- | :--- | :--- |
+| **Navigasi & Ticker** | `IndexedStack` dipadukan dengan `TickerMode` agar animasi tab non-aktif berhenti otomatis | `lib/screens/home_screen.dart` |
+| **Isolasi Rebuild & Timer** | `ListenableBuilder` dan `ValueNotifier<int>` (`ValueListenableBuilder<int>`) mengisolasi hitung mundur 1 detik tanpa me-rebuild seluruh layar | `lib/screens/home_screen.dart` |
+| **Layer GPU & Repaint** | `RepaintBoundary` pada header, bottom navigation, kartu perangkat, logo, dan indikator splash; `_PowerButton` memakai `Transform.scale` dan warna alpha langsung tanpa `Opacity` (`saveLayer`) | `lib/screens/home_screen.dart`, `lib/screens/splash_screen.dart`, `lib/widgets/common.dart` |
+| **Respons Sentuhan & Shadow** | `InkRipple.splashFactory` di `buildAppTheme()`, shadow kartu satu lapis (`AppShadows.card`), dan `_bigShadow` satu lapis untuk mengurangi beban *first-tap* dan komposisi | `lib/theme/app_theme.dart`, `lib/screens/home_screen.dart` |
+| **Aset & Memori Gambar** | Batas global `imageCache` (`100` item / `30 MB`), dekode splash via `ResizeImage` (`88dp`), `cacheWidth` pada `FloraLogo`, serta font lokal `Plus Jakarta Sans` & `Inter` | `lib/main.dart`, `lib/screens/splash_screen.dart`, `lib/widgets/common.dart` |
+| **Penyimpanan & Diff MQTT** | Penyimpanan `_kLastEspResponse` di-throttle setiap 5 menit dan pembaruan status MQTT difilter lewat `_hasDeviceChanged` agar hanya memicu update UI saat state berubah | `lib/services/mqtt_service.dart` |
+| **Build & Packaging Android** | `isMinifyEnabled = true`, `isShrinkResources = true`, `useLegacyPackaging = true`, serta konfigurasi Gradle (`daemon`, `parallel`, `caching`, `configureondemand`) | `android/app/build.gradle.kts`, `android/gradle.properties` |
 
 ---
 
 ## Protokol Komunikasi MQTT
 
-Semua perintah kontrol menggunakan awalan akun broker (`FloraPulse001/#`) dan menyertakan `owner` (`appClientId`) untuk diverifikasi oleh ESP32 sebelum mengeksekusi relay.
+Aplikasi dan ESP32 berkomunikasi lewat `broker.avisha.id` (TCP `1883`) dengan prefix namespace akun (`FloraPulse001` secara default, memenuhi aturan broker `username/#`). Kredensial broker dapat disesuaikan kapan saja melalui menu **Advance Setting (MQTT)** pada tab **Pengaturan**.
 
-| Topik | Arah | Fungsi | Format Payload |
-|---|---|---|---|
-| `FloraPulse001/florapulse/discover` | App ke ESP32 | Pencarian alat aktif | `{"from":"app"}` |
-| `FloraPulse001/florapulse/device/<ID>/pair` | App ke ESP32 | Klaim, lepas, atau heartbeat pemilik | `{"action":"pair"\|"unpair"\|"ping","owner":"<appClientId>"}` |
-| `FloraPulse001/florapulse/pompa/kontrol` | App ke ESP32 | Kontrol pompa dan semua kran | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
-| `FloraPulse001/florapulse/device/<ID>/valve/<1..3>/kontrol` | App ke ESP32 | Kontrol kran per baris | `{"cmd":"1"\|"0","owner":"<appClientId>"}` |
-| `FloraPulse001/florapulse/device/<ID>/status` | ESP32 ke App | Telemetri tiap 10 detik dan LWT offline | JSON Status |
+### Daftar Topik (`FloraPulse001/florapulse/...`)
 
-### Contoh Payload Status (`FloraPulse001/florapulse/device/<ID>/status`)
+| Arah | Topik | Payload | Keterangan |
+| :--- | :--- | :--- | :--- |
+| App -> ESP32 | `FloraPulse001/florapulse/discover` | `{"action":"ping","appId":"..."}` | Pencarian perangkat aktif di jaringan |
+| App -> ESP32 | `FloraPulse001/florapulse/device/<ID>/pair` | `{"action":"pair" \| "unpair","appId":"..."}` | Klaim atau lepas kepemilikan alat |
+| App -> ESP32 | `FloraPulse001/florapulse/pompa/kontrol` | `"ON"` / `"OFF"` | Kontrol pompa air utama |
+| App -> ESP32 | `FloraPulse001/florapulse/device/<ID>/valve/<1..3>/kontrol` | `"ON"` / `"OFF"` | Kontrol valve jalur 1, 2, atau 3 |
+| ESP32 -> App | `FloraPulse001/florapulse/device/<ID>/status` | JSON Status (di bawah) | Laporan state relay, pemilik, dan sinyal |
+
+### Contoh Payload Status JSON (`.../status`)
 
 ```json
 {
-  "id": "FP-Desa-01",
+  "deviceId": "FP-Desa-01",
   "name": "Kotak Kebun Utama",
-  "online": true,
-  "valves": 3,
-  "battery": null,
+  "paired": true,
+  "ownerAppId": "FP-APP-xxxxxxxx",
+  "pump": true,
+  "valves": [true, false, false],
   "rssi": -58,
-  "pump": false,
-  "owner": "FP-APP-a1b2c3d4"
+  "online": true
 }
 ```
-
-Field sensor tambahan (`battery_v`, `tank`, `tank_l`, `tank_cap_l`, `flow`) bersifat opsional. Jika sensor belum dipasang, nilai dikirim sebagai `null` atau dihilangkan dan aplikasi tidak menampilkan angka karangan. Saat ESP32 putus mendadak, broker menerbitkan LWT `{"id":"FP-Desa-01","online":false}`.
 
 ---
 
 ## Firmware ESP32 & Pemetaan Pin
 
-Kode firmware tersedia di `firmware/florapulse_esp32/florapulse_esp32.ino`.
+Source code kontroler berada di [firmware/florapulse_esp32/florapulse_esp32.ino](firmware/florapulse_esp32/florapulse_esp32.ino) dengan `MQTT_MAX_PACKET_SIZE 1024` dan logika relay aktif-rendah (`RELAY_ACTIVE_LOW = true`).
 
-### Pemetaan Pin (Modul Relay 4-Channel Active-LOW)
+### Pemetaan Pin GPIO
 
-| GPIO | Konstanta | Fungsi |
-|---|---|---|
-| `GPIO 13` | `VALVE_PINS[0]` | Relay 1: Kran Baris 1 |
-| `GPIO 27` | `VALVE_PINS[1]` | Relay 2: Kran Baris 2 |
-| `GPIO 26` | `VALVE_PINS[2]` | Relay 3: Kran Baris 3 |
-| `GPIO 25` | `PUMP_PIN` | Relay 4: Pompa utama (otomatis nyala saat minimal 1 kran terbuka) |
-| `GPIO 2` | `LED_PIN` | LED indikator bawaan ESP32 |
-| `GPIO 0` | `RESET_PAIR_PIN` | Tombol `BOOT` ESP32 (tahan 3 detik untuk force reset pairing) |
+| Fungsi | Pin ESP32 | Tipe / Keterangan |
+| :--- | :--- | :--- |
+| **Valve 1 (Jalur 1)** | `GPIO 13` | Output Relay Active Low |
+| **Valve 2 (Jalur 2)** | `GPIO 27` | Output Relay Active Low |
+| **Valve 3 (Jalur 3)** | `GPIO 26` | Output Relay Active Low |
+| **Pompa Utama** | `GPIO 25` | Output Relay Active Low |
+| **LED Status** | `GPIO 2` | Indikator WiFi, MQTT, dan status pairing |
+| **Tombol Reset Pair** | `GPIO 0` (`BOOT`) | Tekan & tahan 3 detik untuk menghapus pemilik dari NVS |
 
-### Langkah Upload Firmware
+### Konfigurasi Awal Sebelum Upload
 
-1. Pasang library **PubSubClient** melalui Arduino Library Manager (`WiFi.h` dan `Preferences.h` sudah termasuk pada board package ESP32).
-2. Sesuaikan konfigurasi jaringan dan identitas perangkat pada bagian atas `florapulse_esp32.ino`:
-   ```cpp
-   const char* WIFI_SSID     = "NAMA_WIFI";
-   const char* WIFI_PASSWORD = "PASSWORD_WIFI";
-   const char* DEVICE_ID     = "FP-Desa-01";
-   const bool  RELAY_ACTIVE_LOW = true; // Ubah ke false jika relay Active-HIGH
-   ```
-3. Upload ke board ESP32 dan pantau log pada Serial Monitor dengan baud rate `115200`.
+Sesuaikan kredensial WiFi, password MQTT, dan identitas alat secara lokal pada bagian atas `florapulse_esp32.ino` (jangan pernah menyimpan password asli ke repositori publik):
+
+```cpp
+const char* WIFI_SSID   = "NAMA_WIFI_ANDA";
+const char* WIFI_PASS   = "PASSWORD_WIFI_ANDA";
+
+const char* MQTT_HOST   = "broker.avisha.id";
+const int   MQTT_PORT   = 1883;
+const char* MQTT_USER   = "FloraPulse001";
+const char* MQTT_PASS   = "PASSWORD_MQTT_ANDA";
+
+const char* DEVICE_ID   = "FP-Desa-01";
+const char* DEVICE_NAME = "Kotak Kebun Utama";
+```
 
 ---
 
-## Struktur Proyek
+## Struktur Monorepo
 
 ```text
 florapulse/
-├── firmware/
-│   └── florapulse_esp32/
-│       └── florapulse_esp32.ino    # Firmware ESP32 (MQTT, relay, NVS pairing, force reset)
-├── lib/
-│   ├── main.dart                   # Entry point, lock portrait, init storage, batas imageCache
-│   ├── models/
-│   │   └── plant_zone.dart         # Model baris tanaman, alarm WIB, serialisasi JSON
-│   ├── screens/
-│   │   ├── splash_screen.dart      # Inisialisasi awal & precache aset
-│   │   ├── home_screen.dart        # Beranda, tombol utama + timer, daftar baris & alarm
-│   │   ├── settings_screen.dart    # Pairing ID alat, Advance Setting MQTT, durasi level
-│   │   └── notifications_screen.dart # Riwayat log aktivitas sistem
-│   ├── services/
-│   │   ├── mqtt_service.dart       # Koneksi MQTT, pairing 1 perangkat, heartbeat, persistensi
-│   │   └── mqtt_client_factory.dart # Inisialisasi klien MQTT TCP
-│   ├── theme/
-│   │   └── app_theme.dart          # Palet warna, bayangan, dan tipografi
-│   └── widgets/
-│       └── common.dart             # Komponen UI bersama (tombol, kartu, logo, snackbar)
-└── test/
-    ├── layout_test.dart            # Verifikasi layout pada lebar layar 320px
-    ├── manual_watering_test.dart   # Pengujian saklar utama, timer siram, dan kran per baris
-    └── widget_test.dart            # Pengujian navigasi, persistensi, kunci pemilik, dan timeout
+|-- android/                  # Konfigurasi build Android, Gradle, dan ProGuard
+|-- assets/
+|   |-- fonts/                # Bundled font PlusJakartaSans & Inter
+|   `-- images/               # Logo dan aset visual aplikasi
+|-- firmware/
+|   `-- florapulse_esp32/     # Firmware Arduino ESP32 (MQTT + NVS Single-Owner)
+|-- lib/
+|   |-- models/               # Model data perangkat, valve, dan notifikasi
+|   |-- screens/              # Splash, Beranda, Jalur Tanaman, Notifikasi, Pengaturan
+|   |-- services/             # MqttService & MqttClientFactory (abstraksi koneksi)
+|   |-- theme/                # Palet warna, tipografi, dan AppShadows
+|   `-- widgets/              # Komponen UI reusable (FloraLogo, status card, dll.)
+|-- test/
+|   |-- layout_test.dart          # Verifikasi layout layar dan navigasi
+|   |-- manual_watering_test.dart # Pengujian alur siram manual & mode demo
+|   `-- widget_test.dart          # Pengujian widget inti dan service state
+`-- website/                  # Showcase Next.js 16 (App Router, Tailwind CSS v4)
 ```
 
 ---
 
-## Pengembangan, Pengujian, & Build Rilis
+## Pengembangan, Pengujian, & Deploy
 
-### Prasyarat
-- Flutter SDK (channel `stable`, Dart SDK `^3.13.5`)
-- Android SDK API level 21+ (Android 5.0 ke atas)
+### 1. Aplikasi Mobile (Flutter)
 
-### Menjalankan Aplikasi
 ```bash
+# Unduh seluruh dependensi Dart & Flutter
 flutter pub get
-flutter run
-```
 
-### Analisis Statis & Pengujian Otomatis
-```bash
+# Analisis statis kode
 flutter analyze
+
+# Jalankan seluruh 19 unit & widget test
 flutter test
-```
 
-### Build APK Rilis
-
-Build APK universal:
-```bash
+# Build APK rilis Android (minified & resource-shrunk)
 flutter build apk --release
 ```
 
-Atau build terpisah per arsitektur ABI untuk ukuran file lebih ringkas:
+Hasil build APK tersedia di `build/app/outputs/flutter-apk/app-release.apk`. Untuk distribusi resmi melalui rilis terbaru, lihat halaman [GitHub Releases](https://github.com/nop4al/Florapulse/releases/latest).
+
+### 2. Firmware ESP32
+
+1. Buka [firmware/florapulse_esp32/florapulse_esp32.ino](firmware/florapulse_esp32/florapulse_esp32.ino) di Arduino IDE dengan board **ESP32 Dev Module**.
+2. Install library **PubSubClient** oleh Nick O'Leary melalui Library Manager.
+3. Isi `WIFI_SSID`, `WIFI_PASS`, dan `MQTT_PASS` secara lokal, lalu upload ke papan ESP32.
+
+### 3. Website Showcase (`website/`)
+
+Website showcase di folder `website/` berdiri sebagai aplikasi Next.js terpisah dalam satu monorepo:
+
 ```bash
-flutter build apk --release --split-per-abi
+cd website
+npm install
+npm run dev
 ```
 
-Hasil build tersimpan di `build/app/outputs/flutter-apk/`.
+Untuk deployment ke **Vercel** langsung dari repositori ini, atur **Root Directory** ke `website` agar Vercel mem-build situs showcase secara terpisah dari proyek Flutter.

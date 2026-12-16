@@ -12,11 +12,11 @@ const char* WIFI_PASSWORD = "PASSWORD_WIFI";
 // Pengaturan MQTT Broker (harus sama dengan Advance Setting di aplikasi)
 const char* MQTT_HOST     = "broker.avisha.id";
 const int   MQTT_PORT     = 1883;
-const char* MQTT_USER     = "FloraPulse001";
-const char* MQTT_PASS     = "EFlQ0FQg85kmAG";
+const char* MQTT_USER     = "";
+const char* MQTT_PASS     = "";
 // Identitas alat (samakan DEVICE_ID saat setup di tab Pengaturan aplikasi)
-  const char* DEVICE_ID     = "FP-Desa-01";
-const char* DEVICE_NAME   = "Kotak Kebun Utama";
+  const char* DEVICE_ID     = "";
+const char* DEVICE_NAME   = "";
 
 // Konfigurasi pin relay 4-channel: {13, 27, 26, 25} (isi -1 jika belum dipasang)
 const int   VALVE_PINS[]   = {13, 27, 26};       // Relay 1 (13), Relay 2 (27), Relay 3 (26) = Baris 1, 2, 3
