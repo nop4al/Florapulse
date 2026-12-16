@@ -38,9 +38,25 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://florapulse.tech"),
   title: "FloraPulse: Siram Kebun Cukup dari HP",
   description:
     "Nyalakan air kebun dari mana saja atau atur jadwal siram otomatis setiap hari lewat aplikasi Android FloraPulse.",
+  openGraph: {
+    title: "FloraPulse: Siram Kebun Cukup dari HP",
+    description:
+      "Nyalakan air kebun dari mana saja atau atur jadwal siram otomatis setiap hari lewat aplikasi Android FloraPulse.",
+    url: "https://florapulse.tech",
+    siteName: "FloraPulse",
+    images: [
+      {
+        url: "/images/logo.png",
+        width: 512,
+        height: 512,
+        alt: "Logo FloraPulse",
+      },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
